@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "575330393794",
+    "project_id": "dormease-15-10-2006",
+    "storage_bucket": "dormease-15-10-2006.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:575330393794:android:e112a28fea0cfe7e3e255b",
+        "android_client_info": {
+          "package_name": "com.example.demo"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCp_nUQopk8iTR-Qkh-OnW6ynnUXFB1fzI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
