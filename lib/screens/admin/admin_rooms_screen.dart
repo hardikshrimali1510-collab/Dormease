@@ -162,7 +162,7 @@ class _AdminRoomsScreenState extends State<AdminRoomsScreen> {
                     const Text('Room Management', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.darkNavyText)),
                     ElevatedButton.icon(
                       icon: const Icon(Icons.add),
-                      label: const Text('+ Add Room'),
+                      label: const Text('Add Room'),
                       onPressed: () => _showAddEditRoomModal(context),
                     ),
                   ],

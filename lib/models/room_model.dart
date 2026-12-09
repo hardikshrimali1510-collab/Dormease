@@ -1,3 +1,5 @@
+import 'booking_model.dart';
+
 enum RoomCategory { standard, deluxe, premium }
 
 enum RoomStatus { available, partiallyOccupied, full, maintenance, reserved }
@@ -60,6 +62,24 @@ class RoomModel {
   bool get hasWiFi => facilities.any((f) => f.toLowerCase().contains('wifi'));
   bool get hasFood => facilities.any((f) => f.toLowerCase().contains('mess') || f.toLowerCase().contains('food'));
   bool get hasAttachedBathroom => facilities.any((f) => f.toLowerCase().contains('attached'));
+
+  double get priceWeekly => priceMonthly > 0 ? (priceMonthly / 3.5).roundToDouble() : 1200.0;
+  double get price3Months => priceMonthly > 0 ? (priceMonthly * 2.85).roundToDouble() : (priceMonthly * 3);
+
+  double getPackagePrice(BookingPackage pkg) {
+    switch (pkg) {
+      case BookingPackage.weekly:
+        return priceWeekly;
+      case BookingPackage.monthly:
+        return priceMonthly;
+      case BookingPackage.threeMonths:
+        return price3Months;
+      case BookingPackage.sixMonths:
+        return price6Months > 0 ? price6Months : (priceMonthly * 5.5);
+      case BookingPackage.yearly:
+        return priceYearly > 0 ? priceYearly : (priceMonthly * 10.5);
+    }
+  }
 
   Map<String, dynamic> toJson() {
     return {

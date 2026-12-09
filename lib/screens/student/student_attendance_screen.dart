@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import '../../models/attendance_model.dart';
 import '../../services/dorm_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/status_badge.dart';
 
 class StudentAttendanceScreen extends StatefulWidget {
   const StudentAttendanceScreen({super.key});
@@ -10,175 +12,400 @@ class StudentAttendanceScreen extends StatefulWidget {
 }
 
 class _StudentAttendanceScreenState extends State<StudentAttendanceScreen> {
-  late String _selectedMonth;
+  DateTime _calendarMonth = DateTime.now();
+  DateTime _selectedDate = DateTime.now();
 
   @override
   void initState() {
     super.initState();
-    final now = DateTime.now();
-    _selectedMonth = _formatMonthYear(now);
+    DormService().loadAttendanceFromFirebase();
+  }
+
+  String _formatDateKey(DateTime dt) {
+    return '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
   }
 
   String _formatMonthYear(DateTime dt) {
-    const months = [
-      'January', 'February', 'March', 'April', 'May', 'June',
-      'July', 'August', 'September', 'October', 'November', 'December'
-    ];
+    const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
     return '${months[dt.month - 1]} ${dt.year}';
   }
 
-  String _formatDateLabel(DateTime dt, DateTime now) {
-    const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
-    ];
-    final isToday = dt.year == now.year && dt.month == now.month && dt.day == now.day;
-    final yesterday = now.subtract(const Duration(days: 1));
-    final isYesterday = dt.year == yesterday.year && dt.month == yesterday.month && dt.day == yesterday.day;
-
-    if (isToday) {
-      return 'Today (${dt.day} ${months[dt.month - 1]} ${dt.year})';
-    } else if (isYesterday) {
-      return 'Yesterday (${dt.day} ${months[dt.month - 1]} ${dt.year})';
-    } else {
-      return '${dt.day} ${months[dt.month - 1]} ${dt.year}';
-    }
-  }
-
-  List<Map<String, dynamic>> _generateAttendanceLogs(DateTime now) {
-    final List<Map<String, dynamic>> logs = [];
-
-    for (int i = 0; i < 30; i++) {
-      final date = now.subtract(Duration(days: i));
-      if (date.isAfter(now)) continue; // Never display future dates
-
-      String status = 'Present';
-      Color color = Colors.green;
-
-      if (i == 4 || i == 18) {
-        status = 'Leave Approved';
-        color = Colors.blue;
-      } else if (i == 9 || i == 23) {
-        status = 'Absent';
-        color = Colors.red;
-      }
-
-      logs.add({
-        'date': date,
-        'label': _formatDateLabel(date, now),
-        'status': status,
-        'color': color,
-      });
-    }
-
-    // Sort descending by actual DateTime value (latest to oldest)
-    logs.sort((a, b) => (b['date'] as DateTime).compareTo(a['date'] as DateTime));
-    return logs;
+  String _formatDisplayDate(DateTime dt) {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    return '${dt.day} ${months[dt.month - 1]} ${dt.year} (${weekdays[dt.weekday - 1]})';
   }
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
-    final student = DormService().currentUser;
-    final attPct = student?.attendancePercentage ?? 92.0;
+    final service = DormService();
+    final student = service.currentUser;
+    final isDesktop = MediaQuery.of(context).size.width >= 1000;
 
-    final currentMonthStr = _formatMonthYear(now);
-    final prevMonth1Str = _formatMonthYear(DateTime(now.year, now.month - 1, 1));
-    final prevMonth2Str = _formatMonthYear(DateTime(now.year, now.month - 2, 1));
+    return ListenableBuilder(
+      listenable: service,
+      builder: (context, _) {
+        final myRecords = service.attendanceRecords
+            .where((r) => r.studentId == student?.id)
+            .toList();
 
-    final attendanceLogs = _generateAttendanceLogs(now);
+        // Sort descending (latest first)
+        myRecords.sort((a, b) => b.date.compareTo(a.date));
 
-    int presentCount = attendanceLogs.where((l) => l['status'] == 'Present').length;
-    int absentCount = attendanceLogs.where((l) => l['status'] == 'Absent').length;
-    int leaveCount = attendanceLogs.where((l) => l['status'] == 'Leave Approved').length;
+        // Filter out future dates
+        final now = DateTime.now();
+        final validRecords = myRecords.where((r) => !r.date.isAfter(now)).toList();
 
-    return Scaffold(
-      body: SingleChildScrollView(
+        final dateMap = <String, AttendanceRecord>{};
+        for (var r in validRecords) {
+          dateMap[_formatDateKey(r.date)] = r;
+        }
+
+        final calculatedPct = service.calculateStudentAttendancePercentage(student?.id ?? '');
+        int presentDays = validRecords.where((r) => r.status == AttendanceStatus.present).length;
+        int absentDays = validRecords.where((r) => r.status == AttendanceStatus.absent).length;
+        int leaveDays = validRecords.where((r) => r.status == AttendanceStatus.onLeave).length;
+
+        final selectedKey = _formatDateKey(_selectedDate);
+        final selectedRecord = dateMap[selectedKey];
+
+        return Scaffold(
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.all(20.0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 1. Student Info & Overall Attendance Banner
+                Card(
+                  elevation: 1,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  child: Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: AppTheme.primaryBlue,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  student?.name ?? 'Karan Sharma',
+                                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.white),
+                                ),
+                                Text(
+                                  'ID: ${student?.rollNumber ?? 'DE-2026-104'} • Room ${student?.roomNumber ?? '302'} (${student?.block ?? 'Block B'})',
+                                  style: const TextStyle(color: Colors.white70, fontSize: 13),
+                                ),
+                              ],
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                const Text('Overall Attendance', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                                Text(
+                                  calculatedPct == null ? 'No Records Yet' : '${calculatedPct.toStringAsFixed(0)}%',
+                                  style: TextStyle(color: Colors.white, fontSize: calculatedPct == null ? 18 : 32, fontWeight: FontWeight.bold),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        if (calculatedPct != null) ...[
+                          const SizedBox(height: 16),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: LinearProgressIndicator(
+                              value: calculatedPct / 100.0,
+                              minHeight: 8,
+                              backgroundColor: Colors.white24,
+                              valueColor: const AlwaysStoppedAnimation<Color>(Colors.greenAccent),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+
+                // 2. MAIN SPLIT (65% Attendance History / 35% Calendar & Stats)
+                if (isDesktop)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 65,
+                        child: _buildAttendanceHistoryCard(validRecords),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        flex: 35,
+                        child: Column(
+                          children: [
+                            _buildCalendarCard(dateMap, selectedRecord),
+                            const SizedBox(height: 16),
+                            _buildSummaryBreakdown(presentDays, absentDays, leaveDays),
+                          ],
+                        ),
+                      ),
+                    ],
+                  )
+                else ...[
+                  _buildSummaryBreakdown(presentDays, absentDays, leaveDays),
+                  const SizedBox(height: 16),
+                  _buildCalendarCard(dateMap, selectedRecord),
+                  const SizedBox(height: 16),
+                  _buildAttendanceHistoryCard(validRecords),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  // --- Attendance History List Card ---
+  Widget _buildAttendanceHistoryCard(List<AttendanceRecord> records) {
+    return Card(
+      elevation: 1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: AppTheme.cardBorderColor, width: 0.8),
+      ),
+      child: Padding(
         padding: const EdgeInsets.all(20.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Month Selector Row
+            const Row(
+              children: [
+                Icon(Icons.history_outlined, color: AppTheme.primaryBlue, size: 22),
+                SizedBox(width: 8),
+                Text('Daily Attendance History (Latest First)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.darkNavyText)),
+              ],
+            ),
+            const SizedBox(height: 12),
+            const Divider(),
+
+            records.isEmpty
+                ? const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 24),
+                    child: Center(child: Text('No attendance records logged yet.', style: TextStyle(color: AppTheme.slateText))),
+                  )
+                : Column(
+                    children: records.map((rec) {
+                      final statusBadge = StatusBadge.forStatus(
+                        rec.status == AttendanceStatus.present
+                            ? 'PRESENT'
+                            : rec.status == AttendanceStatus.absent
+                                ? 'ABSENT'
+                                : 'ON LEAVE',
+                      );
+
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        child: ListTile(
+                          title: Text(_formatDisplayDate(rec.date), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (rec.checkInTime != null) Text('Check-in: ${rec.checkInTime}', style: const TextStyle(fontSize: 12, color: AppTheme.slateText)),
+                              if (rec.note != null && rec.note!.isNotEmpty)
+                                Text('Note: ${rec.note}', style: const TextStyle(fontSize: 12, color: AppTheme.primaryBlue, fontWeight: FontWeight.w500)),
+                            ],
+                          ),
+                          trailing: statusBadge,
+                        ),
+                      );
+                    }).toList(),
+                  ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // --- Right-Side Interactive Calendar Card ---
+  Widget _buildCalendarCard(Map<String, AttendanceRecord> dateMap, AttendanceRecord? selectedRecord) {
+    final year = _calendarMonth.year;
+    final month = _calendarMonth.month;
+
+    final firstDayOfMonth = DateTime(year, month, 1);
+    final daysInMonth = DateTime(year, month + 1, 0).day;
+    final startingWeekday = firstDayOfMonth.weekday % 7;
+    final now = DateTime.now();
+
+    return Card(
+      elevation: 1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: AppTheme.cardBorderColor, width: 0.8),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Monthly Overview', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.darkNavyText)),
-                DropdownButton<String>(
-                  value: _selectedMonth,
-                  items: [
-                    DropdownMenuItem(value: currentMonthStr, child: Text(currentMonthStr)),
-                    DropdownMenuItem(value: prevMonth1Str, child: Text(prevMonth1Str)),
-                    DropdownMenuItem(value: prevMonth2Str, child: Text(prevMonth2Str)),
+                Text(
+                  _formatMonthYear(_calendarMonth),
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.darkNavyText),
+                ),
+                Row(
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.chevron_left, size: 20),
+                      onPressed: () {
+                        setState(() {
+                          _calendarMonth = DateTime(year, month - 1, 1);
+                        });
+                      },
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.chevron_right, size: 20),
+                      onPressed: () {
+                        setState(() {
+                          _calendarMonth = DateTime(year, month + 1, 1);
+                        });
+                      },
+                    ),
                   ],
-                  onChanged: (val) {
-                    if (val != null) setState(() => _selectedMonth = val);
-                  },
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
 
-            // Main Percentage Banner
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: AppTheme.primaryBlue,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Overall Attendance', style: TextStyle(color: Colors.white70)),
-                          const SizedBox(height: 4),
-                          Text('${attPct.toStringAsFixed(0)}%', style: const TextStyle(color: Colors.white, fontSize: 36, fontWeight: FontWeight.bold)),
-                        ],
-                      ),
-                      const Icon(Icons.check_circle_outline, color: Colors.white, size: 50),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: LinearProgressIndicator(
-                      value: attPct / 100.0,
-                      minHeight: 8,
-                      backgroundColor: Colors.white24,
-                      valueColor: const AlwaysStoppedAnimation<Color>(Colors.greenAccent),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // Summary Breakdown Chips
             Row(
-              children: [
-                Expanded(child: _statBox('Present Days', '$presentCount Days', Colors.green)),
-                const SizedBox(width: 10),
-                Expanded(child: _statBox('Absent Days', '$absentCount Days', Colors.red)),
-                const SizedBox(width: 10),
-                Expanded(child: _statBox('Leave / Approved', '$leaveCount Days', Colors.blue)),
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: const [
+                Text('Sun', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.slateText)),
+                Text('Mon', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.slateText)),
+                Text('Tue', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.slateText)),
+                Text('Wed', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.slateText)),
+                Text('Thu', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.slateText)),
+                Text('Fri', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.slateText)),
+                Text('Sat', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.slateText)),
               ],
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 8),
 
-            const Text('Daily Attendance History (Latest First)', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.darkNavyText)),
-            const SizedBox(height: 12),
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: startingWeekday + daysInMonth,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 7,
+                mainAxisSpacing: 4,
+                crossAxisSpacing: 4,
+              ),
+              itemBuilder: (context, index) {
+                if (index < startingWeekday) {
+                  return const SizedBox();
+                }
 
-            Column(
-              children: attendanceLogs.map((log) {
-                return _attendanceTile(
-                  log['label'] as String,
-                  log['status'] as String,
-                  log['color'] as Color,
+                final day = index - startingWeekday + 1;
+                final date = DateTime(year, month, day);
+                final key = _formatDateKey(date);
+                final record = dateMap[key];
+
+                final isSelected = _selectedDate.year == year && _selectedDate.month == month && _selectedDate.day == day;
+                final isToday = now.year == year && now.month == month && now.day == day;
+
+                Color? badgeColor;
+                if (record != null) {
+                  if (record.status == AttendanceStatus.present) badgeColor = Colors.green;
+                  if (record.status == AttendanceStatus.absent) badgeColor = Colors.red;
+                  if (record.status == AttendanceStatus.onLeave) badgeColor = Colors.orange;
+                }
+
+                return InkWell(
+                  onTap: () {
+                    setState(() {
+                      _selectedDate = date;
+                    });
+                  },
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? AppTheme.primaryBlue
+                          : (badgeColor != null ? badgeColor.withValues(alpha: 0.15) : (isToday ? Colors.blue.shade50 : Colors.transparent)),
+                      borderRadius: BorderRadius.circular(8),
+                      border: isSelected
+                          ? Border.all(color: AppTheme.primaryBlue, width: 2)
+                          : badgeColor != null
+                              ? Border.all(color: badgeColor, width: 1.5)
+                              : isToday
+                                  ? Border.all(color: AppTheme.primaryBlue)
+                                  : null,
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          '$day',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: isSelected || isToday ? FontWeight.bold : FontWeight.normal,
+                            color: isSelected
+                                ? Colors.white
+                                : badgeColor ?? (isToday ? AppTheme.primaryBlue : AppTheme.darkNavyText),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 );
-              }).toList(),
+              },
+            ),
+            const SizedBox(height: 14),
+            const Divider(),
+
+            // Selected Date Details Card
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.blue.shade50,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Selected Date: ${_formatDisplayDate(_selectedDate)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: AppTheme.primaryBlue)),
+                  const SizedBox(height: 4),
+                  if (selectedRecord != null) ...[
+                    Row(
+                      children: [
+                        const Text('Status: ', style: TextStyle(fontSize: 12, color: AppTheme.slateText)),
+                        StatusBadge.forStatus(
+                          selectedRecord.status == AttendanceStatus.present
+                              ? 'PRESENT'
+                              : selectedRecord.status == AttendanceStatus.absent
+                                  ? 'ABSENT'
+                                  : 'ON LEAVE',
+                        ),
+                      ],
+                    ),
+                    if (selectedRecord.note != null) ...[
+                      const SizedBox(height: 4),
+                      Text('Note: ${selectedRecord.note}', style: const TextStyle(fontSize: 11, color: AppTheme.slateText)),
+                    ],
+                  ] else ...[
+                    const Text('No attendance recorded for this date.', style: TextStyle(fontSize: 12, color: AppTheme.slateText)),
+                  ],
+                ],
+              ),
             ),
           ],
         ),
@@ -186,38 +413,33 @@ class _StudentAttendanceScreenState extends State<StudentAttendanceScreen> {
     );
   }
 
-  Widget _statBox(String label, String value, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
-      ),
-      child: Column(
-        children: [
-          Text(label, style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 4),
-          Text(value, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: color)),
-        ],
-      ),
+  // --- Summary Breakdown Chips ---
+  Widget _buildSummaryBreakdown(int present, int absent, int leave) {
+    return Column(
+      children: [
+        _statBox('Total Present Days', '$present Days', Colors.green, Colors.green.shade50),
+        const SizedBox(height: 8),
+        _statBox('Total Absent Days', '$absent Days', Colors.red, Colors.red.shade50),
+        const SizedBox(height: 8),
+        _statBox('Total Leave / Approved', '$leave Days', Colors.orange, Colors.orange.shade50),
+      ],
     );
   }
 
-  Widget _attendanceTile(String date, String status, Color color) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: ListTile(
-        title: Text(date, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-        trailing: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Text(status, style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 12)),
-        ),
+  Widget _statBox(String label, String value, Color color, Color bgColor) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: color)),
+          Text(value, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: color)),
+        ],
       ),
     );
   }

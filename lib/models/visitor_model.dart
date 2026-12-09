@@ -41,4 +41,35 @@ class VisitorModel {
         return 'Checked Out';
     }
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'studentId': studentId,
+        'studentName': studentName,
+        'roomNumber': roomNumber,
+        'visitorName': visitorName,
+        'phone': phone,
+        'relation': relation,
+        'visitDate': visitDate.toIso8601String(),
+        'visitTime': visitTime,
+        'purpose': purpose,
+        'status': status.name,
+      };
+
+  factory VisitorModel.fromJson(Map<String, dynamic> json, String docId) => VisitorModel(
+        id: docId,
+        studentId: json['studentId'] as String? ?? '',
+        studentName: json['studentName'] as String? ?? 'Student',
+        roomNumber: json['roomNumber'] as String? ?? 'Unassigned',
+        visitorName: json['visitorName'] as String? ?? 'Visitor',
+        phone: json['phone'] as String? ?? '+91 9876500000',
+        relation: json['relation'] as String? ?? 'Parent',
+        visitDate: json['visitDate'] != null ? DateTime.tryParse(json['visitDate'] as String) ?? DateTime.now() : DateTime.now(),
+        visitTime: json['visitTime'] as String? ?? '10:00 AM',
+        purpose: json['purpose'] as String? ?? 'Personal Visit',
+        status: VisitorStatus.values.firstWhere(
+          (e) => e.name == json['status'],
+          orElse: () => VisitorStatus.pending,
+        ),
+      );
 }

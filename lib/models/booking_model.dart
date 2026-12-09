@@ -10,10 +10,9 @@ enum BookingStatus {
 }
 
 enum BookingPackage {
-  hourly6,
-  hourly12,
-  hourly24,
+  weekly,
   monthly,
+  threeMonths,
   sixMonths,
   yearly,
 }
@@ -57,18 +56,16 @@ class BookingModel {
 
   String get packageName {
     switch (package) {
-      case BookingPackage.hourly6:
-        return '6 Hours';
-      case BookingPackage.hourly12:
-        return '12 Hours';
-      case BookingPackage.hourly24:
-        return '24 Hours';
+      case BookingPackage.weekly:
+        return '1 Week';
       case BookingPackage.monthly:
         return '1 Month';
+      case BookingPackage.threeMonths:
+        return '3 Months';
       case BookingPackage.sixMonths:
         return '6 Months';
       case BookingPackage.yearly:
-        return '1 Year';
+        return '12 Months';
     }
   }
 

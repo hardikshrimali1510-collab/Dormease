@@ -87,42 +87,7 @@ class DormService extends ChangeNotifier {
 
     // If no users were saved yet in LocalStore, initialize default registered accounts
     if (users.isEmpty) {
-      final studentKaran = UserModel(
-        id: 'usr_1',
-        name: 'Karan Sharma',
-        email: 'karan@dormease.com',
-        password: 'karan123',
-        role: UserRole.student,
-        rollNumber: 'DE-2023-104',
-        phone: '+91 9876543210',
-        roomNumber: '302',
-        block: 'Block B',
-        address: '123 Park Street, New Delhi',
-        emergencyContact: '+91 9876500000',
-        guardianName: 'Rajesh Sharma',
-        guardianPhone: '+91 9876500001',
-        attendancePercentage: 92.0,
-        messDues: 0.0,
-        status: 'Active',
-      );
-
-      final studentAnanya = UserModel(
-        id: 'usr_2',
-        name: 'Ananya Roy',
-        email: 'ananya@dormease.com',
-        password: 'ananya12',
-        role: UserRole.student,
-        rollNumber: 'DE-2023-108',
-        phone: '+91 9811223344',
-        roomNumber: '201',
-        block: 'Block B',
-        address: '45 Lake View, Kolkata',
-        attendancePercentage: 95.5,
-        messDues: 500.0,
-        status: 'Active',
-      );
-
-      users = [studentKaran, studentAnanya];
+      users = _get20DemoStudents();
       _saveRegisteredUsers();
     }
   }
@@ -136,7 +101,7 @@ class DormService extends ChangeNotifier {
 
   void _initMockRoomsAndData() {
     // Rooms
-    rooms = _get20DemoRooms();
+    rooms = _get60DemoRooms();
 
     // Bookings
     bookings = [
@@ -865,6 +830,71 @@ class DormService extends ChangeNotifier {
     notifyListeners();
   }
 
+  // --- Attendance ---
+  double? calculateStudentAttendancePercentage(String studentId) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final records = attendanceRecords.where((r) => r.studentId == studentId && !r.date.isAfter(today)).toList();
+
+    int present = 0;
+    int absent = 0;
+    for (var r in records) {
+      if (r.status == AttendanceStatus.present) present++;
+      if (r.status == AttendanceStatus.absent) absent++;
+    }
+
+    final total = present + absent;
+    if (total == 0) return null;
+    return (present / total) * 100.0;
+  }
+
+  Future<void> saveAttendanceRecord(AttendanceRecord record) async {
+    try {
+      await _firestore.collection('attendance').doc(record.id).set(record.toJson(), SetOptions(merge: true));
+      final index = attendanceRecords.indexWhere((a) => a.id == record.id);
+      if (index != -1) {
+        attendanceRecords[index] = record;
+      } else {
+        attendanceRecords.add(record);
+      }
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Error saving attendance: $e');
+      rethrow;
+    }
+  }
+
+  Future<void> loadAttendanceFromFirebase() async {
+    try {
+      final snapshot = await _firestore.collection('attendance').get();
+      if (snapshot.docs.isNotEmpty) {
+        attendanceRecords = snapshot.docs.map((doc) => AttendanceRecord.fromJson(doc.data(), doc.id)).toList();
+      } else {
+        attendanceRecords = _generate6MonthsAttendanceRecords();
+        for (var r in attendanceRecords) {
+          _firestore.collection('attendance').doc(r.id).set(r.toJson(), SetOptions(merge: true));
+        }
+      }
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Error loading attendance: $e');
+      if (attendanceRecords.isEmpty) {
+        attendanceRecords = _generate6MonthsAttendanceRecords();
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> updateMessMenuForDay(String day, MealMenu updatedMenu) async {
+    messData.weeklyMenu[day] = updatedMenu;
+    try {
+      await _firestore.collection('mess_menu').doc('weekly_menu').set(messData.toJson(), SetOptions(merge: true));
+    } catch (e) {
+      debugPrint('Error saving mess menu: $e');
+    }
+    notifyListeners();
+  }
+
   // --- Visitors ---
   void addVisitorRequest({
     required String visitorName,
@@ -938,13 +968,17 @@ class DormService extends ChangeNotifier {
   Future<bool> seedDemoRoomsIfAdmin() async {
     if (currentUser?.role != UserRole.admin) return false;
     try {
-      final demoRooms = _get20DemoRooms();
+      final demoRooms = _get60DemoRooms();
       for (var r in demoRooms) {
         await _firestore.collection('rooms').doc(r.id).set(r.toJson(), SetOptions(merge: true));
       }
+      final demoStudents = _get20DemoStudents();
+      for (var s in demoStudents) {
+        await _firestore.collection('users').doc(s.id).set(s.toJson(), SetOptions(merge: true));
+      }
       return true;
     } catch (e) {
-      debugPrint('Error seeding demo rooms as admin: $e');
+      debugPrint('Error seeding demo data as admin: $e');
       rethrow;
     }
   }
@@ -1054,413 +1088,230 @@ class DormService extends ChangeNotifier {
         .length;
   }
 
-  List<RoomModel> _get20DemoRooms() {
-    return [
-      // --- STANDARD ROOMS (8 Rooms: A-101 to A-108) ---
-      RoomModel(
-        id: 'A-101',
-        roomNumber: 'A-101',
-        block: 'Block A',
-        floor: 1,
-        category: RoomCategory.standard,
-        totalBeds: 4,
-        occupiedBeds: 4,
-        priceHourly6: 150,
-        priceHourly12: 250,
-        priceHourly24: 400,
-        priceMonthly: 4000,
-        price6Months: 22000,
-        priceYearly: 42000,
-        facilities: ['Bed', 'Fan', 'Study Chair', 'Common Bathroom', 'Daily Housekeeping', 'Storage Locker'],
-        description: 'A-101 is a vibrant, quad-sharing Standard room designed specifically for focused academic students. Features ergonomic personal study chairs, dedicated overhead storage lockers, and expansive window ventilation providing constant fresh air. Located conveniently on the first floor near the main study lounge and central laundry area. The common washroom facilities are cleaned twice daily by housekeeping staff.',
-        rules: 'Keep noise levels low after 10 PM. No heavy electric appliances.',
-        imageUrl: 'https://images.unsplash.com/photo-1555854877-bab0e564b8d5?q=80&w=800',
-        status: RoomStatus.full,
-      ),
-      RoomModel(
-        id: 'A-102',
-        roomNumber: 'A-102',
-        block: 'Block A',
-        floor: 1,
-        category: RoomCategory.standard,
-        totalBeds: 4,
-        occupiedBeds: 2,
-        priceHourly6: 150,
-        priceHourly12: 250,
-        priceHourly24: 400,
-        priceMonthly: 4200,
-        price6Months: 23000,
-        priceYearly: 44000,
-        facilities: ['Bed', 'Fan', 'Study Desk', 'Common Bathroom', 'Daily Housekeeping', 'Locker'],
-        description: 'Room A-102 offers a spacious quad layout with 2 open beds available for immediate occupancy. Receives abundant natural morning sunlight and includes individual wooden study desks with power outlets. Perfect for engineering and medical students seeking a quiet, cooperative study environment. High-speed central Wi-Fi access covers the room seamlessly with dedicated power backup for fans.',
-        rules: 'Standard hostel decorum applies. Maintain room cleanliness.',
-        imageUrl: 'https://images.unsplash.com/photo-1595526114035-0d45ed16cfbf?q=80&w=800',
-        status: RoomStatus.partiallyOccupied,
-      ),
-      RoomModel(
-        id: 'A-103',
-        roomNumber: 'A-103',
-        block: 'Block A',
-        floor: 1,
-        category: RoomCategory.standard,
-        totalBeds: 4,
-        occupiedBeds: 0,
-        priceHourly6: 150,
-        priceHourly12: 250,
-        priceHourly24: 400,
-        priceMonthly: 4200,
-        price6Months: 23000,
-        priceYearly: 44000,
-        facilities: ['Bed', 'Fan', 'Study Desk', 'Common Bathroom', 'Cleaning', 'Window View'],
-        description: 'A-103 is a freshly repainted Standard room with brand-new orthopaedic mattresses and individual study tables. Features a scenic garden view from the east window and high ceilings for natural cooling during summer. Shared bathroom facilities are located right across the hallway with 24/7 hot water supply. An ideal choice for group of friends looking to stay together.',
-        rules: 'No smoking. Maintain hostel silence hours.',
-        imageUrl: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?q=80&w=800',
-        status: RoomStatus.available,
-      ),
-      RoomModel(
-        id: 'A-104',
-        roomNumber: 'A-104',
-        block: 'Block A',
-        floor: 1,
-        category: RoomCategory.standard,
-        totalBeds: 4,
-        occupiedBeds: 3,
-        priceHourly6: 160,
-        priceHourly12: 260,
-        priceHourly24: 420,
-        priceMonthly: 4500,
-        price6Months: 25000,
-        priceYearly: 48000,
-        facilities: ['Bed', 'Fan', 'Study Desk', 'Common Bathroom', 'Daily Housekeeping'],
-        description: 'A-104 provides a well-organized four-bed standard setup equipped with ceiling fans and individual wardrobes. The room maintains a disciplined and quiet atmosphere conducive to night studying. Located close to the ground-floor mess hall and warden room for quick access. Clean drinking water filter dispensers are situated nearby on the floor.',
-        rules: 'No heavy appliances without prior permission.',
-        imageUrl: 'https://images.unsplash.com/photo-1540518614846-7eded433c457?q=80&w=800',
-        status: RoomStatus.partiallyOccupied,
-      ),
-      RoomModel(
-        id: 'A-105',
-        roomNumber: 'A-105',
-        block: 'Block A',
-        floor: 1,
-        category: RoomCategory.standard,
-        totalBeds: 4,
-        occupiedBeds: 1,
-        priceHourly6: 160,
-        priceHourly12: 260,
-        priceHourly24: 420,
-        priceMonthly: 4500,
-        price6Months: 25000,
-        priceYearly: 48000,
-        facilities: ['Bed', 'Fan', 'Study Table', 'Common Bathroom', 'Personal Locker'],
-        description: 'Room A-105 is a comfortable quad shared room with modern steel frame beds and personal lockable storage drawers. Features large sliding windows with mosquito nets ensuring cross-ventilation. Maintained under daily hostel housekeeping services with weekly deep sanitation. A warm and welcoming room suitable for new undergraduate students.',
-        rules: 'Keep common area clean.',
-        imageUrl: 'https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?q=80&w=800',
-        status: RoomStatus.partiallyOccupied,
-      ),
-      RoomModel(
-        id: 'A-106',
-        roomNumber: 'A-106',
-        block: 'Block A',
-        floor: 2,
-        category: RoomCategory.standard,
-        totalBeds: 3,
-        occupiedBeds: 1,
-        priceHourly6: 180,
-        priceHourly12: 280,
-        priceHourly24: 450,
-        priceMonthly: 4800,
-        price6Months: 26500,
-        priceYearly: 51000,
-        facilities: ['Bed', 'Fan', 'Study Desk', 'Common Bathroom', 'High-Speed WiFi'],
-        description: 'A-106 is a cozy second-floor triple-sharing Standard room offering extra legroom and dedicated book racks for each resident. Equipped with high-speed internet access for uninterrupted online lectures and exam preparation. Located away from main staircase noise, ensuring an uninterrupted peaceful sleeping and studying environment.',
-        rules: 'Quiet hours after 10:30 PM.',
-        imageUrl: 'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?q=80&w=800',
-        status: RoomStatus.partiallyOccupied,
-      ),
-      RoomModel(
-        id: 'A-107',
-        roomNumber: 'A-107',
-        block: 'Block A',
-        floor: 2,
-        category: RoomCategory.standard,
-        totalBeds: 3,
-        occupiedBeds: 3,
-        priceHourly6: 180,
-        priceHourly12: 280,
-        priceHourly24: 450,
-        priceMonthly: 4800,
-        price6Months: 26500,
-        priceYearly: 51000,
-        facilities: ['Bed', 'Fan', 'Study Desk', 'Common Bathroom', 'Balcony Access'],
-        description: 'Room A-107 is a popular triple occupancy room featuring direct access to a quiet floor balcony overlooking the hostel courtyard. Complete with heavy-duty ceiling fans, full-length wardrobes, and personal reading lamps. Residents enjoy a friendly, collaborative academic ambiance with zero evening disturbances.',
-        rules: 'Keep balcony area tidy.',
-        imageUrl: 'https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?q=80&w=800',
-        status: RoomStatus.full,
-      ),
-      RoomModel(
-        id: 'A-108',
-        roomNumber: 'A-108',
-        block: 'Block A',
-        floor: 2,
-        category: RoomCategory.standard,
-        totalBeds: 3,
-        occupiedBeds: 0,
-        priceHourly6: 200,
-        priceHourly12: 300,
-        priceHourly24: 500,
-        priceMonthly: 5000,
-        price6Months: 28000,
-        priceYearly: 54000,
-        facilities: ['Bed', 'Fan', 'Study Desk', 'Common Bathroom', 'Housekeeping', 'Locker'],
-        description: 'A-108 is a premium-tier Standard triple room on the second floor with newly upgraded wooden study stations and lockable steel cupboards. Designed with wide windows ensuring maximum airflow and natural daylight throughout the day. Includes daily room cleaning, garbage collection, and prompt maintenance response.',
-        rules: 'Standard hostel rules apply.',
-        imageUrl: 'https://images.unsplash.com/photo-1586023492125-27b2c045efd7?q=80&w=800',
-        status: RoomStatus.available,
-      ),
-
-      // --- DELUXE ROOMS (7 Rooms: B-201 to B-207) ---
-      RoomModel(
-        id: 'B-201',
-        roomNumber: 'B-201',
-        block: 'Block B',
-        floor: 2,
-        category: RoomCategory.deluxe,
-        totalBeds: 2,
-        occupiedBeds: 1,
-        priceHourly6: 250,
-        priceHourly12: 400,
-        priceHourly24: 700,
-        priceMonthly: 6000,
-        price6Months: 34000,
-        priceYearly: 65000,
-        facilities: ['Bed', 'Air Conditioner (AC)', 'High-Speed WiFi', 'Study Table', 'Attached Bathroom', 'Personal Locker'],
-        description: 'Room B-201 is a modern Deluxe twin-sharing room featuring an energy-efficient split AC, attached bathroom with shower, and 200Mbps Wi-Fi. Outfitted with ergonomic study chairs, modern laminate wardrobes, and soundproof double-glazed windows. Perfectly tailored for senior students and postgraduate scholars wanting privacy and top-tier climate control.',
-        rules: 'Turn off AC when leaving room. No unregistered visitors.',
-        imageUrl: 'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?q=80&w=800',
-        status: RoomStatus.partiallyOccupied,
-      ),
-      RoomModel(
-        id: 'B-202',
-        roomNumber: 'B-202',
-        block: 'Block B',
-        floor: 2,
-        category: RoomCategory.deluxe,
-        totalBeds: 2,
-        occupiedBeds: 0,
-        priceHourly6: 280,
-        priceHourly12: 450,
-        priceHourly24: 750,
-        priceMonthly: 6500,
-        price6Months: 36000,
-        priceYearly: 70000,
-        facilities: ['Bed', 'Air Conditioner (AC)', 'High-Speed WiFi', 'Study Desk', 'Attached Bathroom', 'Balcony'],
-        description: 'B-202 is an elegant Deluxe double room boasting a private balcony with scenic sunset views. Comes fully furnished with dual split AC units, attached western-style washroom, high-speed fiber internet, and individual study nooks. Excellent choice for roommates looking for high comfort and premium residential living.',
-        rules: 'Keep balcony area clean.',
-        imageUrl: 'https://images.unsplash.com/photo-1598928506311-c55ded91a20c?q=80&w=800',
-        status: RoomStatus.available,
-      ),
-      RoomModel(
-        id: 'B-203',
-        roomNumber: 'B-203',
-        block: 'Block B',
-        floor: 2,
-        category: RoomCategory.deluxe,
-        totalBeds: 2,
-        occupiedBeds: 2,
-        priceHourly6: 280,
-        priceHourly12: 450,
-        priceHourly24: 750,
-        priceMonthly: 6800,
-        price6Months: 38000,
-        priceYearly: 73000,
-        facilities: ['Bed', 'Air Conditioner (AC)', 'High-Speed WiFi', 'Study Table', 'Attached Bathroom', 'Locker'],
-        description: 'B-203 features a sleek twin-bed arrangement complete with remote-controlled air conditioning, attached tiled bath, and dedicated storage units. The room gets excellent cross-breeze and includes full blackout curtains for deep restful sleep. Fully maintained with bi-weekly AC servicing and daily floor cleaning.',
-        rules: 'Maintain cleanliness and silence during night hours.',
-        imageUrl: 'https://images.unsplash.com/photo-1566665797739-1674de7a421a?q=80&w=800',
-        status: RoomStatus.full,
-      ),
-      RoomModel(
-        id: 'B-204',
-        roomNumber: 'B-204',
-        block: 'Block B',
-        floor: 2,
-        category: RoomCategory.deluxe,
-        totalBeds: 2,
-        occupiedBeds: 1,
-        priceHourly6: 300,
-        priceHourly12: 500,
-        priceHourly24: 850,
-        priceMonthly: 7200,
-        price6Months: 40000,
-        priceYearly: 76000,
-        facilities: ['Bed', 'Air Conditioner (AC)', 'High-Speed WiFi', 'Study Desk', 'Attached Bathroom', 'Wardrobe'],
-        description: 'Room B-204 offers refined Deluxe double accommodation equipped with silent inverter AC, attached sanitary facilities, and custom wooden study desks with LED lamps. Features dedicated optical fiber Wi-Fi access points inside the room ensuring low-latency internet connectivity for online exams and coursework.',
-        rules: 'AC maintenance every month.',
-        imageUrl: 'https://images.unsplash.com/photo-1591088398332-8a7791972843?q=80&w=800',
-        status: RoomStatus.partiallyOccupied,
-      ),
-      RoomModel(
-        id: 'B-205',
-        roomNumber: 'B-205',
-        block: 'Block B',
-        floor: 3,
-        category: RoomCategory.deluxe,
-        totalBeds: 2,
-        occupiedBeds: 0,
-        priceHourly6: 300,
-        priceHourly12: 500,
-        priceHourly24: 850,
-        priceMonthly: 7500,
-        price6Months: 42000,
-        priceYearly: 80000,
-        facilities: ['Bed', 'Air Conditioner (AC)', 'High-Speed WiFi', 'Study Table', 'Attached Bathroom', 'Balcony View'],
-        description: 'B-205 is a bright third-floor Deluxe room with elevated courtyard views and a private attached bathroom. Includes powerful split cooling, soft orthopaedic mattresses, modular wardrobes, and personal lockable drawers. The serene third-floor elevation guarantees complete peace and quiet during study hours.',
-        rules: 'Curfew time: Entry before 10 PM.',
-        imageUrl: 'https://images.unsplash.com/photo-1618773928121-c32242e63f39?q=80&w=800',
-        status: RoomStatus.available,
-      ),
-      RoomModel(
-        id: 'B-206',
-        roomNumber: 'B-206',
-        block: 'Block B',
-        floor: 3,
-        category: RoomCategory.deluxe,
-        totalBeds: 2,
-        occupiedBeds: 1,
-        priceHourly6: 320,
-        priceHourly12: 520,
-        priceHourly24: 900,
-        priceMonthly: 7800,
-        price6Months: 43500,
-        priceYearly: 83000,
-        facilities: ['Bed', 'Air Conditioner (AC)', 'High-Speed WiFi', 'Study Table', 'Attached Bathroom', 'Housekeeping'],
-        description: 'B-206 is a Deluxe twin room offering plush interior furnishings, powerful air conditioning, and attached washroom with instant water geyser. Designed with spacious study tables featuring multiple electrical charging ports and warm ambient lighting. Maintained with daily room cleaning and fresh linen changes.',
-        rules: 'No heavy electrical appliances.',
-        imageUrl: 'https://images.unsplash.com/photo-1540518614846-7eded433c457?q=80&w=800',
-        status: RoomStatus.partiallyOccupied,
-      ),
-      RoomModel(
-        id: 'B-207',
-        roomNumber: 'B-207',
-        block: 'Block B',
-        floor: 3,
-        category: RoomCategory.deluxe,
-        totalBeds: 2,
-        occupiedBeds: 0,
-        priceHourly6: 350,
-        priceHourly12: 550,
-        priceHourly24: 950,
-        priceMonthly: 8000,
-        price6Months: 45000,
-        priceYearly: 86000,
-        facilities: ['Bed', 'Air Conditioner (AC)', 'High-Speed WiFi', 'Study Desk', 'Attached Bathroom', 'Balcony'],
-        description: 'Room B-207 is a premier Deluxe twin-sharing suite with private balcony access, split air conditioning, and attached modern bathroom. Furnished with designer study desks, posture-correct executive chairs, and spacious two-door wardrobes. Offers an exclusive blend of luxury, comfort, and student convenience.',
-        rules: 'Balcony area must be kept clean.',
-        imageUrl: 'https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?q=80&w=800',
-        status: RoomStatus.available,
-      ),
-
-      // --- PREMIUM / EXECUTIVE ROOMS (5 Rooms: C-301 to C-305) ---
-      RoomModel(
-        id: 'C-301',
-        roomNumber: 'C-301',
-        block: 'Block C',
-        floor: 3,
-        category: RoomCategory.premium,
-        totalBeds: 1,
-        occupiedBeds: 0,
-        priceHourly6: 450,
-        priceHourly12: 750,
-        priceHourly24: 1200,
-        priceMonthly: 9000,
-        price6Months: 50000,
-        priceYearly: 96000,
-        facilities: ['Premium Bed', 'Air Conditioner (AC)', 'High-Speed WiFi', 'Food / Mess Included', 'Attached Bathroom', 'Study Station', 'Wardrobe'],
-        description: 'C-301 is an Executive Single Suite offering ultimate privacy and luxury living. Features a king-single orthopaedic bed, split AC, attached luxury bathroom with geyser, and 300Mbps fiber broadband. Includes 3-time daily gourmet mess meals delivered to room upon request and full laundry services.',
-        rules: 'Single occupancy only. Visitors in lounge only.',
-        imageUrl: 'https://images.unsplash.com/photo-1631049307264-da0ec9d70304?q=80&w=800',
-        status: RoomStatus.available,
-      ),
-      RoomModel(
-        id: 'C-302',
-        roomNumber: 'C-302',
-        block: 'Block C',
-        floor: 3,
-        category: RoomCategory.premium,
-        totalBeds: 1,
-        occupiedBeds: 1,
-        priceHourly6: 500,
-        priceHourly12: 800,
-        priceHourly24: 1300,
-        priceMonthly: 10000,
-        price6Months: 56000,
-        priceYearly: 105000,
-        facilities: ['Premium Bed', 'Air Conditioner (AC)', 'High-Speed WiFi', 'Food / Mess Included', 'Attached Bathroom', 'Daily Housekeeping', 'Laundry'],
-        description: 'C-302 is a fully-serviced Executive Single Room tailored for medical interns and research scholars requiring an exclusive quiet sanctuary. Equipped with climate control, executive study station, LED smart light setup, attached private bathroom, daily room turnaround, and unlimited mess dining included.',
-        rules: 'Quiet study environment required.',
-        imageUrl: 'https://images.unsplash.com/photo-1590490360182-c33d57733427?q=80&w=800',
-        status: RoomStatus.full,
-      ),
-      RoomModel(
-        id: 'C-303',
-        roomNumber: 'C-303',
-        block: 'Block C',
-        floor: 3,
-        category: RoomCategory.premium,
-        totalBeds: 1,
-        occupiedBeds: 0,
-        priceHourly6: 550,
-        priceHourly12: 850,
-        priceHourly24: 1400,
-        priceMonthly: 10500,
-        price6Months: 59000,
-        priceYearly: 112000,
-        facilities: ['Premium Bed', 'Air Conditioner (AC)', 'High-Speed WiFi', 'Food / Mess Included', 'Attached Bathroom', 'Balcony', 'Laundry Service'],
-        description: 'Room C-303 is an ultra-luxurious Executive Single Suite featuring a private panoramic balcony overlooking campus greenery. Fully loaded with inverter AC, attached bathroom, high-speed Wi-Fi, comprehensive mess meals, full laundry care, and premium hardwood study desk with ergonomic chair.',
-        rules: 'No smoking. Maintain room decorum.',
-        imageUrl: 'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?q=80&w=800',
-        status: RoomStatus.available,
-      ),
-      RoomModel(
-        id: 'C-304',
-        roomNumber: 'C-304',
-        block: 'Block C',
-        floor: 4,
-        category: RoomCategory.premium,
-        totalBeds: 1,
-        occupiedBeds: 0,
-        priceHourly6: 580,
-        priceHourly12: 900,
-        priceHourly24: 1500,
-        priceMonthly: 11500,
-        price6Months: 64000,
-        priceYearly: 122000,
-        facilities: ['Premium Bed', 'Air Conditioner (AC)', 'High-Speed WiFi', 'Food / Mess Included', 'Attached Bathroom', 'Daily Housekeeping', 'Personal Locker', 'Laundry'],
-        description: 'C-304 is a top-floor Executive Single Suite providing tranquility, high-speed gigabit Wi-Fi, and 5-star student amenities. Complete with personal refrigerator, attached bathroom, split air conditioning, full mess catering, daily maid housekeeping, and 24/7 power backup.',
-        rules: 'Single resident occupancy.',
-        imageUrl: 'https://images.unsplash.com/photo-1598928506311-c55ded91a20c?q=80&w=800',
-        status: RoomStatus.available,
-      ),
-      RoomModel(
-        id: 'C-305',
-        roomNumber: 'C-305',
-        block: 'Block C',
-        floor: 4,
-        category: RoomCategory.premium,
-        totalBeds: 1,
-        occupiedBeds: 0,
-        priceHourly6: 600,
-        priceHourly12: 1000,
-        priceHourly24: 1600,
-        priceMonthly: 12000,
-        price6Months: 68000,
-        priceYearly: 130000,
-        facilities: ['Premium Bed', 'Air Conditioner (AC)', 'High-Speed WiFi', 'Food / Mess Included', 'Attached Bathroom', 'Balcony', 'Daily Housekeeping', 'Laundry Service', 'Premium Furniture'],
-        description: 'C-305 represents the pinnacle of hostel accommodation in DormEase. This Master Executive Single Suite features private balcony views, plush orthopaedic queen bed, silent multi-stage split AC, attached luxury washroom, all-inclusive 4-meal mess subscription, and dedicated priority laundry and room maintenance.',
-        rules: 'Executive suite decorum applies.',
-        imageUrl: 'https://images.unsplash.com/photo-1618773928121-c32242e63f39?q=80&w=800',
-        status: RoomStatus.available,
-      ),
+  List<UserModel> _get20DemoStudents() {
+    final List<String> studentNames = [
+      'Aarav Patel', 'Rohan Shah', 'Dharmik V', 'Krisha Mehta', 'Ananya Sharma',
+      'Yash Desai', 'Priya Joshi', 'Dev Shah', 'Karan Patel', 'Neha Verma',
+      'Siddharth Rao', 'Diya Nambiar', 'Manav Malhotra', 'Riya Kapoor', 'Aditya Saxena',
+      'Kavya Nair', 'Harsh Vardhan', 'Isha Gupta', 'Parth Trivedi', 'Sneha Sundaram'
     ];
+
+    final List<UserModel> demoStudents = [];
+    for (int i = 0; i < studentNames.length; i++) {
+      final name = studentNames[i];
+      final emailName = (name == 'Dharmik V') ? 'dharmik' : name.toLowerCase().replaceAll(' ', '');
+      final uid = 'usr_1${(i + 1).toString().padLeft(2, '0')}';
+      final roll = 'DE-2026-${(101 + i)}';
+      final phone = '+91 98765${(10000 + i)}';
+      final roomNo = (i < 8) ? 'A-10${i + 1}' : ((i < 15) ? 'B-20${i - 7}' : 'C-30${i - 14}');
+      final blockName = (i < 8) ? 'Block A' : ((i < 15) ? 'Block B' : 'Block C');
+
+      demoStudents.add(UserModel(
+        id: uid,
+        name: name,
+        email: '$emailName@dormease.com',
+        password: 'password123',
+        role: UserRole.student,
+        rollNumber: roll,
+        phone: phone,
+        roomNumber: roomNo,
+        block: blockName,
+        address: 'Campus Hostel, Block ${blockName.split(' ').last}',
+        emergencyContact: '+91 98000${(10000 + i)}',
+        guardianName: 'Guardian of $name',
+        guardianPhone: '+91 98111${(10000 + i)}',
+        attendancePercentage: 88.0 + (i % 10),
+        messDues: (i % 3 == 0) ? 0.0 : 3500.0,
+        status: 'Active',
+      ));
+    }
+
+    return demoStudents;
+  }
+
+  List<AttendanceRecord> _generate6MonthsAttendanceRecords() {
+    final List<AttendanceRecord> records = [];
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final demoStudents = _get20DemoStudents();
+
+    for (int sIdx = 0; sIdx < demoStudents.length; sIdx++) {
+      final st = demoStudents[sIdx];
+      final isDharmik = st.email == 'dharmik@dormease.com' || st.name.contains('Dharmik');
+
+      for (int i = 1; i <= 180; i++) {
+        final date = today.subtract(Duration(days: i));
+        final dateKey = '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+        final docId = '${st.id}_$dateKey';
+
+        AttendanceStatus status = AttendanceStatus.present;
+        String? note;
+
+        if (isDharmik) {
+          if (i == 14 || i == 45 || i == 82 || i == 124) {
+            status = AttendanceStatus.absent;
+            note = 'Uninformed Absence';
+          } else if (i == 28 || i == 70 || i == 115) {
+            status = AttendanceStatus.onLeave;
+            note = 'Approved Medical Leave';
+          }
+        } else {
+          final absentMod = 12 + (sIdx % 7);
+          final leaveMod = 23 + (sIdx % 5);
+
+          if (i % absentMod == 3) {
+            status = AttendanceStatus.absent;
+            note = 'Unexcused Absence';
+          } else if (i % leaveMod == 7) {
+            status = AttendanceStatus.onLeave;
+            note = 'Approved Leave';
+          }
+        }
+
+        records.add(AttendanceRecord(
+          id: docId,
+          studentId: st.id,
+          studentName: st.name,
+          roomNumber: st.roomNumber ?? 'A-101',
+          block: st.block ?? 'Block A',
+          date: date,
+          status: status,
+          checkInTime: status == AttendanceStatus.present ? '08:30 AM' : null,
+          note: note,
+        ));
+      }
+    }
+
+    return records;
+  }
+
+  List<RoomModel> _get60DemoRooms() {
+    final List<RoomModel> allRooms = [];
+
+    final stdImages = [
+      'https://images.unsplash.com/photo-1555854877-bab0e564b8d5?q=80&w=800',
+      'https://images.unsplash.com/photo-1595526114035-0d45ed16cfbf?q=80&w=800',
+      'https://images.unsplash.com/photo-1513694203232-719a280e022f?q=80&w=800',
+      'https://images.unsplash.com/photo-1540518614846-7eded433c457?q=80&w=800',
+      'https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?q=80&w=800',
+      'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?q=80&w=800',
+      'https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?q=80&w=800',
+      'https://images.unsplash.com/photo-1586023492125-27b2c045efd7?q=80&w=800',
+    ];
+
+    final deluxeImages = [
+      'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?q=80&w=800',
+      'https://images.unsplash.com/photo-1598928506311-c55ded91a20c?q=80&w=800',
+      'https://images.unsplash.com/photo-1566665797739-1674de7a421a?q=80&w=800',
+      'https://images.unsplash.com/photo-1591088398332-8a7791972843?q=80&w=800',
+      'https://images.unsplash.com/photo-1618773928121-c32242e63f39?q=80&w=800',
+    ];
+
+    final premImages = [
+      'https://images.unsplash.com/photo-1631049307264-da0ec9d70304?q=80&w=800',
+      'https://images.unsplash.com/photo-1590490360182-c33d57733427?q=80&w=800',
+      'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?q=80&w=800',
+      'https://images.unsplash.com/photo-1598928506311-c55ded91a20c?q=80&w=800',
+      'https://images.unsplash.com/photo-1618773928121-c32242e63f39?q=80&w=800',
+    ];
+
+    // 1. STANDARD ROOMS (20 Rooms: A-101 to A-120)
+    for (int i = 1; i <= 20; i++) {
+      final numStr = i.toString().padLeft(2, '0');
+      final rNum = 'A-1$numStr';
+      final totalBeds = (i % 2 == 0) ? 4 : 3;
+      final occupiedBeds = (i % 4 == 0) ? totalBeds : (i % 3);
+      final monthlyPrice = 4000.0 + ((i % 5) * 250);
+      final status = (occupiedBeds >= totalBeds)
+          ? RoomStatus.full
+          : (occupiedBeds > 0 ? RoomStatus.partiallyOccupied : RoomStatus.available);
+
+      allRooms.add(RoomModel(
+        id: rNum,
+        roomNumber: rNum,
+        block: 'Block A',
+        floor: (i <= 10) ? 1 : 2,
+        category: RoomCategory.standard,
+        totalBeds: totalBeds,
+        occupiedBeds: occupiedBeds,
+        priceHourly6: (monthlyPrice * 0.04).roundToDouble(),
+        priceHourly12: (monthlyPrice * 0.07).roundToDouble(),
+        priceHourly24: (monthlyPrice * 0.10).roundToDouble(),
+        priceMonthly: monthlyPrice,
+        price6Months: monthlyPrice * 5.5,
+        priceYearly: monthlyPrice * 10.5,
+        facilities: const ['Bed', 'Fan', 'Study Chair', 'Common Bathroom', 'Daily Housekeeping', 'Storage Locker', 'Wi-Fi'],
+        description: '$rNum is a clean, comfortable Standard $totalBeds-sharing room in Block A. Features individual study tables, ceiling fans, lockable storage lockers, and well-maintained shared washrooms. Offers a quiet academic environment ideal for undergraduate students.',
+        rules: 'Keep noise levels low after 10 PM. Maintain room cleanliness.',
+        imageUrl: stdImages[(i - 1) % stdImages.length],
+        status: status,
+      ));
+    }
+
+    // 2. DELUXE ROOMS (20 Rooms: B-201 to B-220)
+    for (int i = 1; i <= 20; i++) {
+      final numStr = i.toString().padLeft(2, '0');
+      final rNum = 'B-2$numStr';
+      const totalBeds = 2;
+      final occupiedBeds = (i % 4 == 0) ? 2 : (i % 2);
+      final monthlyPrice = 6000.0 + ((i % 5) * 400);
+      final status = (occupiedBeds >= totalBeds)
+          ? RoomStatus.full
+          : (occupiedBeds > 0 ? RoomStatus.partiallyOccupied : RoomStatus.available);
+
+      allRooms.add(RoomModel(
+        id: rNum,
+        roomNumber: rNum,
+        block: 'Block B',
+        floor: (i <= 10) ? 2 : 3,
+        category: RoomCategory.deluxe,
+        totalBeds: totalBeds,
+        occupiedBeds: occupiedBeds,
+        priceHourly6: (monthlyPrice * 0.04).roundToDouble(),
+        priceHourly12: (monthlyPrice * 0.07).roundToDouble(),
+        priceHourly24: (monthlyPrice * 0.10).roundToDouble(),
+        priceMonthly: monthlyPrice,
+        price6Months: monthlyPrice * 5.5,
+        priceYearly: monthlyPrice * 10.5,
+        facilities: const ['Bed', 'Air Conditioner (AC)', 'High-Speed WiFi', 'Study Table', 'Attached Bathroom', 'Personal Locker', 'Wardrobe', 'Balcony'],
+        description: '$rNum is an upgraded Deluxe twin-sharing room in Block B equipped with split air conditioning, attached washroom, 200Mbps Wi-Fi, and individual study desks. Designed for high comfort and productive academic study.',
+        rules: 'Turn off AC when leaving room. Keep balcony area clean.',
+        imageUrl: deluxeImages[(i - 1) % deluxeImages.length],
+        status: status,
+      ));
+    }
+
+    // 3. PREMIUM / EXECUTIVE ROOMS (20 Rooms: C-301 to C-320)
+    for (int i = 1; i <= 20; i++) {
+      final numStr = i.toString().padLeft(2, '0');
+      final rNum = 'C-3$numStr';
+      const totalBeds = 1;
+      final occupiedBeds = (i % 4 == 0) ? 1 : 0;
+      final monthlyPrice = 9000.0 + ((i % 5) * 600);
+      final status = (occupiedBeds >= totalBeds) ? RoomStatus.full : RoomStatus.available;
+
+      allRooms.add(RoomModel(
+        id: rNum,
+        roomNumber: rNum,
+        block: 'Block C',
+        floor: (i <= 10) ? 3 : 4,
+        category: RoomCategory.premium,
+        totalBeds: totalBeds,
+        occupiedBeds: occupiedBeds,
+        priceHourly6: (monthlyPrice * 0.04).roundToDouble(),
+        priceHourly12: (monthlyPrice * 0.07).roundToDouble(),
+        priceHourly24: (monthlyPrice * 0.10).roundToDouble(),
+        priceMonthly: monthlyPrice,
+        price6Months: monthlyPrice * 5.5,
+        priceYearly: monthlyPrice * 10.5,
+        facilities: const ['Premium Bed', 'Air Conditioner (AC)', 'High-Speed WiFi', 'Food / Mess Included', 'Attached Bathroom', 'Daily Housekeeping', 'Personal Locker', 'Laundry Service', 'Executive Furniture'],
+        description: '$rNum is an exclusive Executive Single Suite in Block C offering complete privacy, premium queen bed, inverter AC, attached luxury washroom, all-inclusive 4-meal mess dining, and priority room service.',
+        rules: 'Single occupancy only. Visitors allowed in lounge only.',
+        imageUrl: premImages[(i - 1) % premImages.length],
+        status: status,
+      ));
+    }
+
+    return allRooms;
   }
 }

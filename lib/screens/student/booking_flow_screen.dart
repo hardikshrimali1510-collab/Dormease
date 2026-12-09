@@ -3,6 +3,7 @@ import '../../models/booking_model.dart';
 import '../../models/room_model.dart';
 import '../../services/dorm_service.dart';
 import '../../theme/app_theme.dart';
+import 'student_shell.dart';
 
 class BookingFlowScreen extends StatefulWidget {
   final RoomModel room;
@@ -29,37 +30,20 @@ class _BookingFlowScreenState extends State<BookingFlowScreen> {
     _selectedPackage = widget.initialPackage;
   }
 
-  double get _basePrice {
-    switch (_selectedPackage) {
-      case BookingPackage.hourly6:
-        return widget.room.priceHourly6;
-      case BookingPackage.hourly12:
-        return widget.room.priceHourly12;
-      case BookingPackage.hourly24:
-        return widget.room.priceHourly24;
-      case BookingPackage.monthly:
-        return widget.room.priceMonthly;
-      case BookingPackage.sixMonths:
-        return widget.room.price6Months;
-      case BookingPackage.yearly:
-        return widget.room.priceYearly;
-    }
-  }
+  double get _basePrice => widget.room.getPackagePrice(_selectedPackage);
 
   String get _packageName {
     switch (_selectedPackage) {
-      case BookingPackage.hourly6:
-        return '6 Hours';
-      case BookingPackage.hourly12:
-        return '12 Hours';
-      case BookingPackage.hourly24:
-        return '24 Hours';
+      case BookingPackage.weekly:
+        return '1 Week';
       case BookingPackage.monthly:
         return '1 Month';
+      case BookingPackage.threeMonths:
+        return '3 Months';
       case BookingPackage.sixMonths:
         return '6 Months';
       case BookingPackage.yearly:
-        return '1 Year';
+        return '12 Months';
     }
   }
 
@@ -142,8 +126,12 @@ class _BookingFlowScreenState extends State<BookingFlowScreen> {
         actions: [
           ElevatedButton(
             onPressed: () {
-              Navigator.pop(context); // Close dialog
-              Navigator.pop(context); // Back to listing
+              Navigator.of(context).pushAndRemoveUntil(
+                MaterialPageRoute(
+                  builder: (context) => const StudentShell(initialTabIndex: 3),
+                ),
+                (route) => false,
+              );
             },
             child: const Text('View My Bookings'),
           ),
@@ -211,12 +199,11 @@ class _BookingFlowScreenState extends State<BookingFlowScreen> {
               initialValue: _selectedPackage,
               decoration: const InputDecoration(prefixIcon: Icon(Icons.schedule)),
               items: [
-                DropdownMenuItem(value: BookingPackage.hourly6, child: Text('6 Hours (₹${widget.room.priceHourly6})')),
-                DropdownMenuItem(value: BookingPackage.hourly12, child: Text('12 Hours (₹${widget.room.priceHourly12})')),
-                DropdownMenuItem(value: BookingPackage.hourly24, child: Text('24 Hours (₹${widget.room.priceHourly24})')),
-                DropdownMenuItem(value: BookingPackage.monthly, child: Text('1 Month (₹${widget.room.priceMonthly})')),
-                DropdownMenuItem(value: BookingPackage.sixMonths, child: Text('6 Months (₹${widget.room.price6Months})')),
-                DropdownMenuItem(value: BookingPackage.yearly, child: Text('1 Year (₹${widget.room.priceYearly})')),
+                DropdownMenuItem(value: BookingPackage.weekly, child: Text('1 Week (₹${widget.room.priceWeekly.toStringAsFixed(0)})')),
+                DropdownMenuItem(value: BookingPackage.monthly, child: Text('1 Month (₹${widget.room.priceMonthly.toStringAsFixed(0)})')),
+                DropdownMenuItem(value: BookingPackage.threeMonths, child: Text('3 Months (₹${widget.room.price3Months.toStringAsFixed(0)})')),
+                DropdownMenuItem(value: BookingPackage.sixMonths, child: Text('6 Months (₹${(widget.room.price6Months > 0 ? widget.room.price6Months : widget.room.priceMonthly * 5.5).toStringAsFixed(0)})')),
+                DropdownMenuItem(value: BookingPackage.yearly, child: Text('12 Months (₹${(widget.room.priceYearly > 0 ? widget.room.priceYearly : widget.room.priceMonthly * 10.5).toStringAsFixed(0)})')),
               ],
               onChanged: (val) {
                 if (val != null) setState(() => _selectedPackage = val);
