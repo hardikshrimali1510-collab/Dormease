@@ -160,10 +160,33 @@ class _AdminRoomsScreenState extends State<AdminRoomsScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     const Text('Room Management', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: AppTheme.darkNavyText)),
-                    ElevatedButton.icon(
-                      icon: const Icon(Icons.add),
-                      label: const Text('Add Room'),
-                      onPressed: () => _showAddEditRoomModal(context),
+                    Row(
+                      children: [
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.cloud_upload_outlined, size: 18),
+                          label: const Text('Seed Demo Data'),
+                          onPressed: () async {
+                            try {
+                              await service.seedAllDemoData();
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Successfully seeded 60 rooms, 20 students & data to Firestore!'), backgroundColor: Colors.green),
+                              );
+                            } catch (e) {
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text('Seeding error: $e'), backgroundColor: Colors.red),
+                              );
+                            }
+                          },
+                        ),
+                        const SizedBox(width: 10),
+                        ElevatedButton.icon(
+                          icon: const Icon(Icons.add),
+                          label: const Text('Add Room'),
+                          onPressed: () => _showAddEditRoomModal(context),
+                        ),
+                      ],
                     ),
                   ],
                 ),

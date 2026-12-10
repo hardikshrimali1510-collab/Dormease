@@ -154,10 +154,6 @@ class _AdminMessScreenState extends State<AdminMessScreen> {
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Text('Menu for $_selectedDay', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.darkNavyText)),
-                            IconButton(
-                              icon: const Icon(Icons.edit_outlined, color: AppTheme.primaryBlue),
-                              onPressed: () => _showEditMealDialog(context, _selectedDay, selectedMenu),
-                            ),
                           ],
                         ),
                         const Divider(),

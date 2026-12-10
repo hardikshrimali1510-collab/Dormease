@@ -17,6 +17,7 @@ class UserModel {
   final double attendancePercentage;
   final double messDues;
   final String status; // 'Active', 'Inactive', 'Pending'
+  final DateTime? createdAt;
 
   UserModel({
     required this.id,
@@ -32,9 +33,10 @@ class UserModel {
     this.emergencyContact,
     this.guardianName,
     this.guardianPhone,
-    this.attendancePercentage = 92.0,
+    this.attendancePercentage = 0.0,
     this.messDues = 0.0,
     this.status = 'Active',
+    this.createdAt,
   });
 
   UserModel copyWith({
@@ -52,6 +54,7 @@ class UserModel {
     double? attendancePercentage,
     double? messDues,
     String? status,
+    DateTime? createdAt,
   }) {
     return UserModel(
       id: id,
@@ -70,6 +73,7 @@ class UserModel {
       attendancePercentage: attendancePercentage ?? this.attendancePercentage,
       messDues: messDues ?? this.messDues,
       status: status ?? this.status,
+      createdAt: createdAt ?? this.createdAt,
     );
   }
 
@@ -91,16 +95,29 @@ class UserModel {
       'attendancePercentage': attendancePercentage,
       'messDues': messDues,
       'status': status,
+      'createdAt': createdAt?.toIso8601String(),
     };
   }
 
-  factory UserModel.fromJson(Map<String, dynamic> json) {
+  factory UserModel.fromJson(Map<String, dynamic> json, [String? docId]) {
+    final rawId = json['id'] as String? ?? json['uid'] as String? ?? docId ?? '';
+    final rawEmail = json['email'] as String? ?? '';
+    final rawName = json['name'] as String? ?? (rawEmail.isNotEmpty ? rawEmail.split('@').first : 'Student');
+    final rawRole = json['role'] as String? ?? (rawEmail.contains('admin') ? 'admin' : 'student');
+
+    DateTime? parsedCreatedAt;
+    if (json['createdAt'] != null) {
+      if (json['createdAt'] is String) {
+        parsedCreatedAt = DateTime.tryParse(json['createdAt'] as String);
+      }
+    }
+
     return UserModel(
-      id: json['id'] as String,
-      name: json['name'] as String,
-      email: json['email'] as String,
-      password: json['password'] as String,
-      role: json['role'] == 'admin' ? UserRole.admin : UserRole.student,
+      id: rawId.isNotEmpty ? rawId : 'usr_${DateTime.now().millisecondsSinceEpoch}',
+      name: rawName,
+      email: rawEmail,
+      password: json['password'] as String? ?? '',
+      role: rawRole == 'admin' ? UserRole.admin : UserRole.student,
       rollNumber: json['rollNumber'] as String?,
       phone: json['phone'] as String?,
       roomNumber: json['roomNumber'] as String?,
@@ -109,9 +126,10 @@ class UserModel {
       emergencyContact: json['emergencyContact'] as String?,
       guardianName: json['guardianName'] as String?,
       guardianPhone: json['guardianPhone'] as String?,
-      attendancePercentage: (json['attendancePercentage'] as num?)?.toDouble() ?? 92.0,
+      attendancePercentage: (json['attendancePercentage'] as num?)?.toDouble() ?? 0.0,
       messDues: (json['messDues'] as num?)?.toDouble() ?? 0.0,
       status: (json['status'] as String?) ?? 'Active',
+      createdAt: parsedCreatedAt,
     );
   }
 }

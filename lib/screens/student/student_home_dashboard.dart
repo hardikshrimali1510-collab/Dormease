@@ -90,8 +90,9 @@ class StudentHomeDashboard extends StatelessWidget {
         rawBlock != null &&
         rawBlock != 'Unassigned';
 
-    final roomDisplay = hasAssignedRoom ? '$rawRoom ($rawBlock)' : 'Not Assigned';
-    final attendance = student?.attendancePercentage.toStringAsFixed(0) ?? '92';
+    final roomDisplay = hasAssignedRoom ? '$rawRoom ($rawBlock)' : 'No Room Booked Yet';
+    final calculatedPct = service.calculateStudentAttendancePercentage(student?.id ?? '');
+    final attendance = calculatedPct != null ? '${calculatedPct.toStringAsFixed(0)}%' : '0%';
     final messDues = student?.messDues.toStringAsFixed(0) ?? '0';
     final noticeCount = service.notices.length;
 
@@ -239,14 +240,14 @@ class StudentHomeDashboard extends StatelessWidget {
                     ],
                   ),
                 ),
-                StatusBadge.forStatus(hasRoom ? 'ACTIVE STAY' : 'NO ROOM ASSIGNED'),
+                StatusBadge.forStatus(hasRoom ? 'ACTIVE STAY' : 'NO ROOM BOOKED YET'),
               ],
             ),
             const Divider(height: 24),
 
             Row(
               children: [
-                Expanded(child: _overviewItem('Assigned Room:', hasRoom ? 'Room $roomNo • $blockName' : 'Not Assigned')),
+                Expanded(child: _overviewItem('Assigned Room:', hasRoom ? 'Room $roomNo • $blockName' : 'No Room Booked Yet')),
                 Expanded(child: _overviewItem('Room Category:', hasRoom ? 'Deluxe Twin-Sharing' : 'N/A')),
               ],
             ),
@@ -268,15 +269,25 @@ class StudentHomeDashboard extends StatelessWidget {
 
             SizedBox(
               width: double.infinity,
-              child: OutlinedButton.icon(
-                icon: Icon(hasRoom ? Icons.meeting_room_outlined : Icons.search_outlined, size: 18),
-                label: Text(hasRoom ? 'View Room Details →' : 'Find Available Rooms →'),
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  side: const BorderSide(color: AppTheme.primaryBlue),
-                ),
-                onPressed: () => onNavigateToTab(hasRoom ? 1 : 2),
-              ),
+              child: hasRoom
+                  ? OutlinedButton.icon(
+                      icon: const Icon(Icons.meeting_room_outlined, size: 18),
+                      label: const Text('View Room Details →'),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        side: const BorderSide(color: AppTheme.primaryBlue),
+                      ),
+                      onPressed: () => onNavigateToTab(1),
+                    )
+                  : ElevatedButton.icon(
+                      icon: const Icon(Icons.search_outlined, size: 18),
+                      label: const Text('Book a Room →'),
+                      style: ElevatedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        backgroundColor: AppTheme.primaryBlue,
+                      ),
+                      onPressed: () => onNavigateToTab(2),
+                    ),
             ),
           ],
         ),

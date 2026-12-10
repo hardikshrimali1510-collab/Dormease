@@ -593,11 +593,6 @@ class AdminDashboardScreen extends StatelessWidget {
                     ),
                   ],
                 ),
-                TextButton.icon(
-                  onPressed: () => onNavigate(3), // Bookings Page
-                  icon: const Icon(Icons.arrow_forward, size: 16),
-                  label: const Text('View All Bookings'),
-                ),
               ],
             ),
             const SizedBox(height: 12),

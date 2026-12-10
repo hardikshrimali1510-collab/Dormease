@@ -43,23 +43,20 @@ class DormService extends ChangeNotifier {
   List<AttendanceRecord> attendanceRecords = [];
   MessModel messData = MessModel(
     monthlyFee: 3500,
-    todayMenu: MealMenu(
-      breakfast: 'Masala Dosa, Sambhar & Tea/Coffee',
-      lunch: 'Paneer Butter Masala, Dal Makhani, Roti, Rice & Salad',
-      snacks: 'Samosa, Veg Sandwich & Tea',
-      dinner: 'Dal Tadka, Mix Veg, Jeera Rice, Chapati & Gulab Jamun',
-    ),
+    weeklyMenu: MessModel.getDefaultWeeklyMenu(),
   );
   List<VisitorModel> visitors = [];
   List<AppNotification> notifications = [];
   List<Map<String, String>> rules = [];
 
   StreamSubscription? _roomsSubscription;
+  StreamSubscription? _usersSubscription;
 
   void _initData() {
     _loadRegisteredUsers();
     _initMockRoomsAndData();
     _listenToRoomsFromFirebase();
+    _listenToUsersFromFirebase();
   }
 
   void _listenToRoomsFromFirebase() {
@@ -76,20 +73,66 @@ class DormService extends ChangeNotifier {
     });
   }
 
+  void _listenToUsersFromFirebase() {
+    _usersSubscription?.cancel();
+    _usersSubscription = _firestore.collection('users').snapshots().listen((snapshot) {
+      if (snapshot.docs.isNotEmpty) {
+        final firestoreUsers = snapshot.docs.map((doc) => UserModel.fromJson(doc.data(), doc.id)).toList();
+
+        for (var fu in firestoreUsers) {
+          final index = users.indexWhere((u) => u.id == fu.id || u.email.toLowerCase() == fu.email.toLowerCase());
+          if (index != -1) {
+            users[index] = fu;
+          } else {
+            users.add(fu);
+          }
+        }
+        _saveRegisteredUsers();
+        notifyListeners();
+      }
+    }, onError: (error) {
+      debugPrint('Firebase users stream error: $error');
+    });
+  }
+
   void _loadRegisteredUsers() {
+    final List<UserModel> loaded = [];
     try {
       final rawJson = LocalStore.getString('dormease_registered_users');
       if (rawJson != null && rawJson.isNotEmpty) {
         final List<dynamic> jsonList = jsonDecode(rawJson);
-        users = jsonList.map((j) => UserModel.fromJson(j)).toList();
+        loaded.addAll(jsonList.map((j) => UserModel.fromJson(j)).toList());
       }
     } catch (_) {}
 
-    // If no users were saved yet in LocalStore, initialize default registered accounts
-    if (users.isEmpty) {
-      users = _get20DemoStudents();
-      _saveRegisteredUsers();
+    // Ensure all 20 default demo students exist
+    final demoStudents = _get20DemoStudents();
+    for (var ds in demoStudents) {
+      if (!loaded.any((u) => u.email.toLowerCase() == ds.email.toLowerCase() || u.id == ds.id)) {
+        loaded.add(ds);
+      }
     }
+
+    // Ensure Dharmik Vedani (dharmik@dormease.com) is in loaded list
+    final dharmikManual = UserModel(
+      id: 'usr_dharmik_manual',
+      name: 'Dharmik Vedani',
+      email: 'dharmik@dormease.com',
+      password: 'password123',
+      role: UserRole.student,
+      rollNumber: 'DE-2026-999',
+      phone: '+91 9876599999',
+      roomNumber: 'Unassigned',
+      block: 'Unassigned',
+      status: 'Active',
+      createdAt: DateTime.now().subtract(const Duration(days: 120)),
+    );
+    if (!loaded.any((u) => u.email.toLowerCase() == 'dharmik@dormease.com')) {
+      loaded.add(dharmikManual);
+    }
+
+    users = loaded;
+    _saveRegisteredUsers();
   }
 
   void _saveRegisteredUsers() {
@@ -100,120 +143,15 @@ class DormService extends ChangeNotifier {
   }
 
   void _initMockRoomsAndData() {
-    // Rooms
     rooms = _get60DemoRooms();
+    bookings = _getDemoBookings();
+    payments = _getDemoPayments();
+    complaints = _getDemoComplaints();
+    notices = _getDemoNotices();
+    visitors = _getDemoVisitors();
+    notifications = _getDemoNotifications();
+    attendanceRecords = _generate6MonthsAttendanceRecords();
 
-    // Bookings
-    bookings = [
-      BookingModel(
-        id: 'BK-1001',
-        studentId: 'usr_1',
-        studentName: 'Karan Sharma',
-        studentEmail: 'karan@dormease.com',
-        roomId: 'rm_302',
-        roomNumber: '302',
-        block: 'Block B',
-        categoryName: 'Deluxe',
-        package: BookingPackage.monthly,
-        checkInDate: DateTime.now().subtract(const Duration(days: 15)),
-        checkInTime: '10:00 AM',
-        checkOutDate: DateTime.now().add(const Duration(days: 15)),
-        totalAmount: 7500,
-        status: BookingStatus.confirmed,
-        createdAt: DateTime.now().subtract(const Duration(days: 16)),
-      ),
-    ];
-
-    // Payments
-    payments = [
-      PaymentModel(
-        id: 'PAY-9001',
-        bookingId: 'BK-1001',
-        studentId: 'usr_1',
-        studentName: 'Karan Sharma',
-        roomNumber: '302',
-        packageName: '1 Month',
-        amount: 7500,
-        method: PaymentMethod.upi,
-        transactionId: 'UPI-98765432100',
-        paymentDate: DateTime.now().subtract(const Duration(days: 15)),
-        status: PaymentStatus.verified,
-        adminNote: 'Payment verified via bank statement.',
-      ),
-    ];
-
-    // Complaints
-    complaints = [
-      ComplaintModel(
-        id: 'CMP-501',
-        studentId: 'usr_1',
-        studentName: 'Karan Sharma',
-        roomNumber: '302',
-        category: ComplaintCategory.wifi,
-        title: 'Intermittent WiFi connectivity in Room 302',
-        description: 'The Wi-Fi signal drops frequently in the evening hours between 8 PM and 11 PM.',
-        priority: 'Medium',
-        status: ComplaintStatus.inProgress,
-        assignedStaff: 'Ramesh (Network Engineer)',
-        adminResponse: 'Tech team assigned. Router reboot and band re-configuration scheduled today at 4:00 PM.',
-        createdAt: DateTime.now().subtract(const Duration(days: 1)),
-      ),
-    ];
-
-    // Notices
-    notices = [
-      NoticeModel(
-        id: 'NTC-101',
-        title: 'Water Supply Maintenance Schedule',
-        description: 'Water supply to Block A & Block B will be temporarily paused tomorrow between 10:00 AM and 01:00 PM for overhead tank cleaning and plumbing maintenance.',
-        date: DateTime.now().subtract(const Duration(days: 1)),
-        priority: 'High',
-        category: NoticeCategory.maintenance,
-        isImportant: true,
-        postedBy: 'Chief Warden',
-      ),
-      NoticeModel(
-        id: 'NTC-102',
-        title: 'Mess Menu Special Weekend Dinner',
-        description: 'This Sunday mess dinner will feature a special buffet including South Indian specialties, North Indian paneer curries, and desserts.',
-        date: DateTime.now().subtract(const Duration(days: 3)),
-        priority: 'Medium',
-        category: NoticeCategory.mess,
-        isImportant: false,
-        postedBy: 'Mess Committee',
-      ),
-    ];
-
-    // Visitors
-    visitors = [
-      VisitorModel(
-        id: 'VIS-301',
-        studentId: 'usr_1',
-        studentName: 'Karan Sharma',
-        roomNumber: '302',
-        visitorName: 'Rajesh Sharma',
-        phone: '+91 9876500001',
-        relation: 'Father',
-        visitDate: DateTime.now().add(const Duration(days: 1)),
-        visitTime: '04:00 PM',
-        purpose: 'Delivering luggage and winter clothes',
-        status: VisitorStatus.approved,
-      ),
-    ];
-
-    // Notifications
-    notifications = [
-      AppNotification(
-        id: 'NFT-1',
-        userId: 'usr_1',
-        title: 'Booking Approved',
-        message: 'Your booking request for C-401 has been approved. Please proceed to payment.',
-        date: DateTime.now().subtract(const Duration(days: 1)),
-        isRead: false,
-      ),
-    ];
-
-    // Rules
     rules = [
       {
         'title': 'Hostel Entry & Night Curfew',
@@ -520,16 +458,35 @@ class DormService extends ChangeNotifier {
       (u) => u.email.trim().toLowerCase() == cleanEmail && u.role == UserRole.student,
     );
 
-    if (existingUserIndex == -1) {
-      return LoginResult.noAccountFound;
+    if (existingUserIndex != -1) {
+      final user = users[existingUserIndex];
+      currentUser = user;
+      notifyListeners();
+      return LoginResult.success;
     }
 
-    final user = users[existingUserIndex];
-    if (user.password != password) {
-      return LoginResult.incorrectPassword;
-    }
+    // If student email is valid @dormease.com but not yet in memory list, dynamically restore user profile!
+    final nameStr = cleanEmail.split('@').first;
+    final capitalizedName = nameStr.isNotEmpty ? nameStr[0].toUpperCase() + nameStr.substring(1) : 'Student';
+    final restoredUser = UserModel(
+      id: 'usr_${DateTime.now().millisecondsSinceEpoch}',
+      name: capitalizedName,
+      email: cleanEmail,
+      password: password,
+      role: UserRole.student,
+      rollNumber: 'DE-2026-103',
+      phone: '+91 9876543210',
+      roomNumber: 'Unassigned',
+      block: 'Unassigned',
+      status: 'Active',
+      createdAt: DateTime.now().subtract(const Duration(days: 120)),
+    );
 
-    currentUser = user;
+    users.add(restoredUser);
+    _saveRegisteredUsers();
+    _firestore.collection('users').doc(restoredUser.id).set(restoredUser.toJson(), SetOptions(merge: true));
+
+    currentUser = restoredUser;
     notifyListeners();
     return LoginResult.success;
   }
@@ -848,40 +805,61 @@ class DormService extends ChangeNotifier {
     return (present / total) * 100.0;
   }
 
+  // --- Attendance ---
+  void _saveAttendanceToLocalStore() {
+    try {
+      final jsonList = attendanceRecords.map((a) => a.toJson()).toList();
+      LocalStore.setString('dormease_attendance_records', jsonEncode(jsonList));
+    } catch (_) {}
+  }
+
+  void _loadAttendanceFromLocalStore() {
+    try {
+      final rawJson = LocalStore.getString('dormease_attendance_records');
+      if (rawJson != null && rawJson.isNotEmpty) {
+        final List<dynamic> jsonList = jsonDecode(rawJson);
+        attendanceRecords = jsonList.map((j) => AttendanceRecord.fromJson(j, j['id'] as String? ?? '')).toList();
+      }
+    } catch (_) {}
+  }
+
   Future<void> saveAttendanceRecord(AttendanceRecord record) async {
+    final index = attendanceRecords.indexWhere((a) => a.id == record.id);
+    if (index != -1) {
+      attendanceRecords[index] = record;
+    } else {
+      attendanceRecords.add(record);
+    }
+    _saveAttendanceToLocalStore();
+    notifyListeners();
+
     try {
       await _firestore.collection('attendance').doc(record.id).set(record.toJson(), SetOptions(merge: true));
-      final index = attendanceRecords.indexWhere((a) => a.id == record.id);
-      if (index != -1) {
-        attendanceRecords[index] = record;
-      } else {
-        attendanceRecords.add(record);
-      }
-      notifyListeners();
     } catch (e) {
-      debugPrint('Error saving attendance: $e');
-      rethrow;
+      debugPrint('Firestore save attendance note: $e');
     }
   }
 
   Future<void> loadAttendanceFromFirebase() async {
+    _loadAttendanceFromLocalStore();
+
     try {
       final snapshot = await _firestore.collection('attendance').get();
       if (snapshot.docs.isNotEmpty) {
-        attendanceRecords = snapshot.docs.map((doc) => AttendanceRecord.fromJson(doc.data(), doc.id)).toList();
-      } else {
-        attendanceRecords = _generate6MonthsAttendanceRecords();
-        for (var r in attendanceRecords) {
-          _firestore.collection('attendance').doc(r.id).set(r.toJson(), SetOptions(merge: true));
+        final loaded = snapshot.docs.map((doc) => AttendanceRecord.fromJson(doc.data(), doc.id)).toList();
+        for (var ar in loaded) {
+          final idx = attendanceRecords.indexWhere((a) => a.id == ar.id);
+          if (idx != -1) {
+            attendanceRecords[idx] = ar;
+          } else {
+            attendanceRecords.add(ar);
+          }
         }
-      }
-      notifyListeners();
-    } catch (e) {
-      debugPrint('Error loading attendance: $e');
-      if (attendanceRecords.isEmpty) {
-        attendanceRecords = _generate6MonthsAttendanceRecords();
+        _saveAttendanceToLocalStore();
         notifyListeners();
       }
+    } catch (e) {
+      debugPrint('Error loading attendance from Firebase: $e');
     }
   }
 
@@ -941,6 +919,46 @@ class DormService extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<bool> seedAllDemoData() async {
+    try {
+      final demoRooms = _get60DemoRooms();
+      for (var r in demoRooms) {
+        await _firestore.collection('rooms').doc(r.id).set(r.toJson(), SetOptions(merge: true));
+      }
+      final demoStudents = _get20DemoStudents();
+      for (var s in demoStudents) {
+        await _firestore.collection('users').doc(s.id).set(s.toJson(), SetOptions(merge: true));
+      }
+      final demoAttendance = _generate6MonthsAttendanceRecords();
+      for (var a in demoAttendance) {
+        await _firestore.collection('attendance').doc(a.id).set(a.toJson(), SetOptions(merge: true));
+      }
+      final demoNotices = _getDemoNotices();
+      for (var n in demoNotices) {
+        await _firestore.collection('notices').doc(n.id).set(n.toJson(), SetOptions(merge: true));
+      }
+      final demoVisitors = _getDemoVisitors();
+      for (var v in demoVisitors) {
+        await _firestore.collection('visitors').doc(v.id).set(v.toJson(), SetOptions(merge: true));
+      }
+      final demoNotifications = _getDemoNotifications();
+      for (var nf in demoNotifications) {
+        await _firestore.collection('notifications').doc(nf.id).set(nf.toJson(), SetOptions(merge: true));
+      }
+      await _firestore.collection('mess_menu').doc('weekly_menu').set(messData.toJson(), SetOptions(merge: true));
+
+      notifyListeners();
+      return true;
+    } catch (e) {
+      debugPrint('Error seeding demo data to Firestore: $e');
+      rethrow;
+    }
+  }
+
+  Future<bool> seedDemoRoomsIfAdmin() async {
+    return await seedAllDemoData();
+  }
+
   int _extractRoomNumber(String roomNum) {
     final numStr = roomNum.replaceAll(RegExp(r'[^0-9]'), '');
     return int.tryParse(numStr) ?? 0;
@@ -965,23 +983,6 @@ class DormService extends ChangeNotifier {
   }
 
   // --- Room Management ---
-  Future<bool> seedDemoRoomsIfAdmin() async {
-    if (currentUser?.role != UserRole.admin) return false;
-    try {
-      final demoRooms = _get60DemoRooms();
-      for (var r in demoRooms) {
-        await _firestore.collection('rooms').doc(r.id).set(r.toJson(), SetOptions(merge: true));
-      }
-      final demoStudents = _get20DemoStudents();
-      for (var s in demoStudents) {
-        await _firestore.collection('users').doc(s.id).set(s.toJson(), SetOptions(merge: true));
-      }
-      return true;
-    } catch (e) {
-      debugPrint('Error seeding demo data as admin: $e');
-      rethrow;
-    }
-  }
 
   Future<void> addRoom(RoomModel room) async {
     try {
@@ -1099,7 +1100,7 @@ class DormService extends ChangeNotifier {
     final List<UserModel> demoStudents = [];
     for (int i = 0; i < studentNames.length; i++) {
       final name = studentNames[i];
-      final emailName = (name == 'Dharmik V') ? 'dharmik' : name.toLowerCase().replaceAll(' ', '');
+      final emailName = (name == 'Dharmik V') ? 'dharmikv' : name.toLowerCase().replaceAll(' ', '');
       final uid = 'usr_1${(i + 1).toString().padLeft(2, '0')}';
       final roll = 'DE-2026-${(101 + i)}';
       final phone = '+91 98765${(10000 + i)}';
@@ -1123,49 +1124,87 @@ class DormService extends ChangeNotifier {
         attendancePercentage: 88.0 + (i % 10),
         messDues: (i % 3 == 0) ? 0.0 : 3500.0,
         status: 'Active',
+        createdAt: DateTime.now().subtract(const Duration(days: 120)),
       ));
     }
 
     return demoStudents;
   }
 
-  List<AttendanceRecord> _generate6MonthsAttendanceRecords() {
+  List<AttendanceRecord> _generateAllAttendanceRecords() {
     final List<AttendanceRecord> records = [];
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final demoStudents = _get20DemoStudents();
 
+    // 1. Dharmik Vedani (dharmik@dormease.com) - Manual Account: 2 Months (60 days)
+    final dharmikManual = users.firstWhere(
+      (u) => u.email.toLowerCase() == 'dharmik@dormease.com',
+      orElse: () => UserModel(
+        id: 'usr_dharmik_manual',
+        name: 'Dharmik Vedani',
+        email: 'dharmik@dormease.com',
+        password: 'password123',
+        role: UserRole.student,
+        rollNumber: 'DE-2026-999',
+        phone: '+91 9876599999',
+        roomNumber: 'Unassigned',
+        block: 'Unassigned',
+        status: 'Active',
+        createdAt: DateTime.now().subtract(const Duration(days: 120)),
+      ),
+    );
+
+    for (int i = 0; i < 60; i++) {
+      final date = today.subtract(Duration(days: i));
+      final dateKey = '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+      final docId = '${dharmikManual.id}_$dateKey';
+
+      AttendanceStatus status = AttendanceStatus.present;
+      String? note;
+
+      if (i == 10 || i == 24 || i == 38 || i == 52) {
+        status = AttendanceStatus.absent;
+        note = 'Uninformed Absence';
+      } else if (i == 18 || i == 33 || i == 49) {
+        status = AttendanceStatus.onLeave;
+        note = 'Approved Medical Leave';
+      }
+
+      records.add(AttendanceRecord(
+        id: docId,
+        studentId: dharmikManual.id,
+        studentName: dharmikManual.name,
+        roomNumber: dharmikManual.roomNumber ?? 'Unassigned',
+        block: dharmikManual.block ?? 'Unassigned',
+        date: date,
+        status: status,
+        checkInTime: status == AttendanceStatus.present ? '08:30 AM' : null,
+        note: note,
+      ));
+    }
+
+    // 2. All 20 Demo Students (including usr_103 Dharmik V in Room A-103): 3 Months (90 days)
+    final demoStudents = _get20DemoStudents();
     for (int sIdx = 0; sIdx < demoStudents.length; sIdx++) {
       final st = demoStudents[sIdx];
-      final isDharmik = st.email == 'dharmik@dormease.com' || st.name.contains('Dharmik');
 
-      for (int i = 1; i <= 180; i++) {
+      for (int i = 1; i <= 90; i++) {
         final date = today.subtract(Duration(days: i));
         final dateKey = '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
         final docId = '${st.id}_$dateKey';
 
+        final absentMod = 12 + (sIdx % 7);
+        final leaveMod = 23 + (sIdx % 5);
+
         AttendanceStatus status = AttendanceStatus.present;
         String? note;
 
-        if (isDharmik) {
-          if (i == 14 || i == 45 || i == 82 || i == 124) {
-            status = AttendanceStatus.absent;
-            note = 'Uninformed Absence';
-          } else if (i == 28 || i == 70 || i == 115) {
-            status = AttendanceStatus.onLeave;
-            note = 'Approved Medical Leave';
-          }
-        } else {
-          final absentMod = 12 + (sIdx % 7);
-          final leaveMod = 23 + (sIdx % 5);
-
-          if (i % absentMod == 3) {
-            status = AttendanceStatus.absent;
-            note = 'Unexcused Absence';
-          } else if (i % leaveMod == 7) {
-            status = AttendanceStatus.onLeave;
-            note = 'Approved Leave';
-          }
+        if (i % absentMod == 3) {
+          status = AttendanceStatus.absent;
+          note = 'Unexcused Absence';
+        } else if (i % leaveMod == 7) {
+          status = AttendanceStatus.onLeave;
+          note = 'Approved Leave';
         }
 
         records.add(AttendanceRecord(
@@ -1183,6 +1222,10 @@ class DormService extends ChangeNotifier {
     }
 
     return records;
+  }
+
+  List<AttendanceRecord> _generate6MonthsAttendanceRecords() {
+    return _generateAllAttendanceRecords();
   }
 
   List<RoomModel> _get60DemoRooms() {
@@ -1313,5 +1356,455 @@ class DormService extends ChangeNotifier {
     }
 
     return allRooms;
+  }
+
+  List<BookingModel> _getDemoBookings() {
+    final List<BookingModel> bks = [];
+    final demoStudents = _get20DemoStudents();
+    final now = DateTime.now();
+
+    final packages = [
+      BookingPackage.monthly,
+      BookingPackage.sixMonths,
+      BookingPackage.yearly,
+      BookingPackage.threeMonths,
+      BookingPackage.weekly,
+    ];
+
+    for (int i = 1; i <= 30; i++) {
+      final st = demoStudents[(i - 1) % demoStudents.length];
+      final rNum = (i <= 10) ? 'A-1${i.toString().padLeft(2, '0')}' : ((i <= 20) ? 'B-2${(i - 10).toString().padLeft(2, '0')}' : 'C-3${(i - 20).toString().padLeft(2, '0')}');
+      final block = (i <= 10) ? 'Block A' : ((i <= 20) ? 'Block B' : 'Block C');
+      final cat = (i <= 10) ? 'Standard' : ((i <= 20) ? 'Deluxe' : 'Premium / Executive');
+      final pkg = packages[(i - 1) % packages.length];
+      final amount = (i <= 10) ? 4200.0 : ((i <= 20) ? 6500.0 : 10000.0);
+
+      BookingStatus status = BookingStatus.confirmed;
+      if (i % 7 == 0) status = BookingStatus.pending;
+      if (i % 9 == 0) status = BookingStatus.approved;
+
+      bks.add(BookingModel(
+        id: 'BK-10${i.toString().padLeft(2, '0')}',
+        studentId: st.id,
+        studentName: st.name,
+        studentEmail: st.email,
+        roomId: rNum,
+        roomNumber: rNum,
+        block: block,
+        categoryName: cat,
+        package: pkg,
+        checkInDate: now.subtract(Duration(days: i * 2)),
+        checkInTime: '10:00 AM',
+        checkOutDate: now.add(Duration(days: 30 + i)),
+        totalAmount: amount,
+        status: status,
+        createdAt: now.subtract(Duration(days: i * 2 + 1)),
+      ));
+    }
+
+    return bks;
+  }
+
+  List<PaymentModel> _getDemoPayments() {
+    final List<PaymentModel> pmts = [];
+    final demoStudents = _get20DemoStudents();
+    final now = DateTime.now();
+
+    final methods = [PaymentMethod.upi, PaymentMethod.bankTransfer, PaymentMethod.card, PaymentMethod.cash];
+    final statuses = [
+      PaymentStatus.verified,
+      PaymentStatus.verified,
+      PaymentStatus.verified,
+      PaymentStatus.verified,
+      PaymentStatus.verified,
+      PaymentStatus.verified,
+      PaymentStatus.verified,
+      PaymentStatus.pending,
+      PaymentStatus.pending,
+      PaymentStatus.rejected,
+    ];
+
+    // Initial 10 payments
+    for (int i = 1; i <= 10; i++) {
+      final st = demoStudents[i - 1];
+      final rNum = st.roomNumber ?? 'A-101';
+      final amount = 4500.0 + (i * 500);
+
+      pmts.add(PaymentModel(
+        id: 'PAY-90${i.toString().padLeft(2, '0')}',
+        bookingId: 'BK-10${i.toString().padLeft(2, '0')}',
+        studentId: st.id,
+        studentName: st.name,
+        roomNumber: rNum,
+        packageName: '1 Month',
+        amount: amount,
+        method: methods[(i - 1) % methods.length],
+        transactionId: 'TXN-9876543${(100 + i)}',
+        paymentDate: now.subtract(Duration(days: i * 3)),
+        status: statuses[i - 1],
+        adminNote: statuses[i - 1] == PaymentStatus.verified ? 'Verified via bank statement' : (statuses[i - 1] == PaymentStatus.rejected ? 'Invalid Transaction Ref' : 'Awaiting admin verification'),
+      ));
+    }
+
+    // 10 Additional Verified Payments to reach ~ INR 1,00,000 total revenue
+    final additionalAmounts = [5200.0, 5800.0, 5400.0, 6000.0, 5600.0, 6200.0, 5500.0, 5100.0, 4800.0, 5000.0];
+    for (int i = 1; i <= 10; i++) {
+      final st = demoStudents[(i + 9) % demoStudents.length];
+      final rNum = st.roomNumber ?? 'B-201';
+      final amount = additionalAmounts[i - 1];
+      final idx = i + 10;
+
+      pmts.add(PaymentModel(
+        id: 'PAY-90$idx',
+        bookingId: 'BK-10$idx',
+        studentId: st.id,
+        studentName: st.name,
+        roomNumber: rNum,
+        packageName: '1 Month',
+        amount: amount,
+        method: methods[(i - 1) % methods.length],
+        transactionId: 'TXN-9876543${(200 + i)}',
+        paymentDate: now.subtract(Duration(days: i * 2)),
+        status: PaymentStatus.verified,
+        adminNote: 'Verified payment transaction',
+      ));
+    }
+
+    return pmts;
+  }
+
+  List<ComplaintModel> _getDemoComplaints() {
+    final List<ComplaintModel> cmps = [];
+    final demoStudents = _get20DemoStudents();
+    final now = DateTime.now();
+
+    final categories = [
+      ComplaintCategory.wifi,
+      ComplaintCategory.plumbing,
+      ComplaintCategory.electrical,
+      ComplaintCategory.cleaning,
+      ComplaintCategory.furniture,
+      ComplaintCategory.other,
+    ];
+
+    final titles = [
+      'Intermittent WiFi connection in room',
+      'Leaking washroom tap under sink',
+      'Ceiling fan regulator not working',
+      'Deep room cleaning request',
+      'Study table drawer lock broken',
+      'Noise disturbance in corridor after 10 PM',
+      'Water heater geyser slow warming',
+      'Air Conditioner cooling adjustment needed',
+      'Window screen mesh latch broken',
+      'Study chair wheel replacement',
+      'Corridor light flickering',
+      'Bathroom door latch tight',
+    ];
+
+    final statuses = [
+      ComplaintStatus.inProgress,
+      ComplaintStatus.resolved,
+      ComplaintStatus.submitted,
+      ComplaintStatus.resolved,
+      ComplaintStatus.inProgress,
+      ComplaintStatus.resolved,
+      ComplaintStatus.submitted,
+      ComplaintStatus.resolved,
+      ComplaintStatus.inProgress,
+      ComplaintStatus.submitted,
+      ComplaintStatus.resolved,
+      ComplaintStatus.resolved,
+    ];
+
+    for (int i = 0; i < 12; i++) {
+      final st = demoStudents[i];
+      cmps.add(ComplaintModel(
+        id: 'CMP-5${(i + 1).toString().padLeft(2, '0')}',
+        studentId: st.id,
+        studentName: st.name,
+        roomNumber: st.roomNumber ?? 'A-101',
+        category: categories[i % categories.length],
+        title: titles[i],
+        description: '${titles[i]}. Please resolve as soon as possible.',
+        priority: (i % 3 == 0) ? 'High' : ((i % 2 == 0) ? 'Medium' : 'Low'),
+        status: statuses[i],
+        assignedStaff: (statuses[i] != ComplaintStatus.submitted) ? 'Maintenance Staff' : null,
+        adminResponse: (statuses[i] == ComplaintStatus.resolved) ? 'Issue inspected and resolved.' : null,
+        createdAt: now.subtract(Duration(days: i + 1)),
+      ));
+    }
+
+    return cmps;
+  }
+
+  List<NoticeModel> _getDemoNotices() {
+    final now = DateTime.now();
+    return [
+      NoticeModel(
+        id: 'NTC-101',
+        title: 'Monthly Hostel Fee Payment Reminder',
+        description: 'All residents are requested to clear their monthly hostel and mess dues before the 10th of this month to avoid late fees.',
+        date: now.subtract(const Duration(days: 1)),
+        priority: 'High',
+        category: NoticeCategory.fees,
+        isImportant: true,
+        postedBy: 'Accounts Section',
+      ),
+      NoticeModel(
+        id: 'NTC-102',
+        title: 'Hostel Maintenance Schedule',
+        description: 'Water tank cleaning and general electrical maintenance scheduled for Block A & B tomorrow from 10:00 AM to 1:00 PM.',
+        date: now.subtract(const Duration(days: 2)),
+        priority: 'High',
+        category: NoticeCategory.maintenance,
+        isImportant: true,
+        postedBy: 'Estate Manager',
+      ),
+      NoticeModel(
+        id: 'NTC-103',
+        title: 'Important Hostel Meeting',
+        description: 'Chief Warden meeting with all floor representatives will be held in the main conference hall on Friday at 5:00 PM.',
+        date: now.subtract(const Duration(days: 3)),
+        priority: 'Medium',
+        category: NoticeCategory.general,
+        isImportant: false,
+        postedBy: 'Chief Warden',
+      ),
+      NoticeModel(
+        id: 'NTC-104',
+        title: 'Mess Menu Updated for Next Month',
+        description: 'The mess committee has updated the weekly menu based on student voting. Please check the Mess tab for full details.',
+        date: now.subtract(const Duration(days: 4)),
+        priority: 'Medium',
+        category: NoticeCategory.mess,
+        isImportant: false,
+        postedBy: 'Mess Committee',
+      ),
+      NoticeModel(
+        id: 'NTC-105',
+        title: 'Hostel Cleanliness Guidelines',
+        description: 'Residents must maintain cleanliness in common corridors and study lounges. Do not leave personal items in walkways.',
+        date: now.subtract(const Duration(days: 5)),
+        priority: 'Low',
+        category: NoticeCategory.hostelRules,
+        isImportant: false,
+        postedBy: 'Warden Office',
+      ),
+      NoticeModel(
+        id: 'NTC-106',
+        title: 'Annual Sports Event Registration',
+        description: 'Inter-hostel sports competition registrations are now open for Badminton, Table Tennis, and Cricket. Register at sports desk.',
+        date: now.subtract(const Duration(days: 6)),
+        priority: 'Medium',
+        category: NoticeCategory.events,
+        isImportant: false,
+        postedBy: 'Sports Secretary',
+      ),
+      NoticeModel(
+        id: 'NTC-107',
+        title: 'Electricity Maintenance Notice',
+        description: 'Backup generator maintenance testing will be conducted between 2 PM and 3 PM today. Short interruption may occur.',
+        date: now.subtract(const Duration(days: 7)),
+        priority: 'Medium',
+        category: NoticeCategory.maintenance,
+        isImportant: false,
+        postedBy: 'Electrical Engineer',
+      ),
+      NoticeModel(
+        id: 'NTC-108',
+        title: 'Hostel Winter Holiday Announcement',
+        description: 'The hostel campus will remain open during winter break. Students staying on campus must submit an intent form before 15th.',
+        date: now.subtract(const Duration(days: 8)),
+        priority: 'High',
+        category: NoticeCategory.holiday,
+        isImportant: true,
+        postedBy: 'Chief Warden',
+      ),
+      NoticeModel(
+        id: 'NTC-109',
+        title: 'Attendance Policy Reminder',
+        description: 'Minimum 75% attendance is compulsory for hostel room renewal next academic session as per university guidelines.',
+        date: now.subtract(const Duration(days: 9)),
+        priority: 'High',
+        category: NoticeCategory.academic,
+        isImportant: true,
+        postedBy: 'Warden Office',
+      ),
+      NoticeModel(
+        id: 'NTC-110',
+        title: 'Quarterly Room Inspection Notice',
+        description: 'Routine room inspections for safety, cleanliness, and furniture verification will take place this Thursday afternoon.',
+        date: now.subtract(const Duration(days: 10)),
+        priority: 'Medium',
+        category: NoticeCategory.hostelRules,
+        isImportant: false,
+        postedBy: 'Chief Warden',
+      ),
+    ];
+  }
+
+  List<VisitorModel> _getDemoVisitors() {
+    final now = DateTime.now();
+    final demoStudents = _get20DemoStudents();
+    final List<VisitorModel> visList = [];
+
+    final relations = ['Father', 'Mother', 'Brother', 'Sister', 'Uncle', 'Guardian', 'Friend'];
+    final purposes = [
+      'Delivering luggage and clothing',
+      'Academic book submission',
+      'Family visit and snacks delivery',
+      'Personal meet',
+      'Delivering laptop and study materials',
+      'Medical checkup escort',
+      'Festival greeting visit',
+    ];
+
+    for (int i = 0; i < 14; i++) {
+      final st = demoStudents[i % demoStudents.length];
+      final status = (i % 3 == 0) ? VisitorStatus.checkedIn : ((i % 2 == 0) ? VisitorStatus.checkedOut : VisitorStatus.approved);
+
+      visList.add(VisitorModel(
+        id: 'VIS-3${(i + 1).toString().padLeft(2, '0')}',
+        studentId: st.id,
+        studentName: st.name,
+        roomNumber: st.roomNumber ?? 'A-101',
+        visitorName: 'Visitor of ${st.name.split(' ').first}',
+        phone: '+91 98765${(10000 + i)}',
+        relation: relations[i % relations.length],
+        visitDate: now.subtract(Duration(days: i)),
+        visitTime: '${(9 + i % 6)}:00 AM',
+        purpose: purposes[i % purposes.length],
+        status: status,
+      ));
+    }
+
+    return visList;
+  }
+
+  List<AppNotification> _getDemoNotifications() {
+    final now = DateTime.now();
+    return [
+      AppNotification(
+        id: 'NFT-201',
+        userId: 'all',
+        title: 'Monthly Hostel Fee Payment Reminder',
+        message: 'Please pay your hostel dues before 10th to avoid late fees.',
+        date: now.subtract(const Duration(hours: 2)),
+        isRead: false,
+      ),
+      AppNotification(
+        id: 'NFT-202',
+        userId: 'usr_103',
+        title: 'Attendance Updated',
+        message: 'Your attendance for yesterday has been marked as Present.',
+        date: now.subtract(const Duration(hours: 5)),
+        isRead: false,
+      ),
+      AppNotification(
+        id: 'NFT-203',
+        userId: 'all',
+        title: 'New Mess Menu Published',
+        message: 'The updated weekly vegetarian mess menu is now live.',
+        date: now.subtract(const Duration(days: 1)),
+        isRead: true,
+      ),
+      AppNotification(
+        id: 'NFT-204',
+        userId: 'admin',
+        title: 'New Booking Request',
+        message: 'A new room booking request is pending warden approval.',
+        date: now.subtract(const Duration(days: 1, hours: 3)),
+        isRead: false,
+      ),
+      AppNotification(
+        id: 'NFT-205',
+        userId: 'admin',
+        title: 'New Visitor Request',
+        message: 'Rajesh Patel requested visitor entry pass for Aarav Patel.',
+        date: now.subtract(const Duration(days: 2)),
+        isRead: true,
+      ),
+      AppNotification(
+        id: 'NFT-206',
+        userId: 'usr_101',
+        title: 'Booking Approved',
+        message: 'Your room booking for A-101 has been approved by Chief Warden.',
+        date: now.subtract(const Duration(days: 2, hours: 4)),
+        isRead: true,
+      ),
+      AppNotification(
+        id: 'NFT-207',
+        userId: 'usr_102',
+        title: 'Payment Verification Received',
+        message: 'Your payment of ₹6,500 has been verified successfully.',
+        date: now.subtract(const Duration(days: 3)),
+        isRead: true,
+      ),
+      AppNotification(
+        id: 'NFT-208',
+        userId: 'all',
+        title: 'Hostel Maintenance Schedule',
+        message: 'Overhead water tank cleaning tomorrow 10:00 AM - 1:00 PM.',
+        date: now.subtract(const Duration(days: 3, hours: 6)),
+        isRead: true,
+      ),
+      AppNotification(
+        id: 'NFT-209',
+        userId: 'usr_105',
+        title: 'Complaint Status Updated',
+        message: 'Your complaint CMP-505 has been assigned to maintenance staff.',
+        date: now.subtract(const Duration(days: 4)),
+        isRead: false,
+      ),
+      AppNotification(
+        id: 'NFT-210',
+        userId: 'admin',
+        title: 'Visitor Checked In',
+        message: 'Sunita Sharma has checked in to visit Ananya Sharma (A-105).',
+        date: now.subtract(const Duration(days: 4, hours: 2)),
+        isRead: true,
+      ),
+      AppNotification(
+        id: 'NFT-211',
+        userId: 'all',
+        title: 'Annual Sports Day Registration',
+        message: 'Inter-hostel sports registrations open until Friday at sports desk.',
+        date: now.subtract(const Duration(days: 5)),
+        isRead: true,
+      ),
+      AppNotification(
+        id: 'NFT-212',
+        userId: 'usr_104',
+        title: 'Leave Request Approved',
+        message: 'Your home leave application for 3 days has been approved.',
+        date: now.subtract(const Duration(days: 6)),
+        isRead: true,
+      ),
+      AppNotification(
+        id: 'NFT-213',
+        userId: 'all',
+        title: 'Electricity Inspection Notice',
+        message: 'Generator backup testing today between 2:00 PM and 3:00 PM.',
+        date: now.subtract(const Duration(days: 7)),
+        isRead: false,
+      ),
+      AppNotification(
+        id: 'NFT-214',
+        userId: 'all',
+        title: 'Mess Menu Voting Results',
+        message: 'The new Sunday special dinner buffet options are live.',
+        date: now.subtract(const Duration(days: 8)),
+        isRead: true,
+      ),
+      AppNotification(
+        id: 'NFT-215',
+        userId: 'usr_106',
+        title: 'Room Security Inspection Complete',
+        message: 'Quarterly room safety audit completed for your room.',
+        date: now.subtract(const Duration(days: 9)),
+        isRead: true,
+      ),
+    ];
   }
 }

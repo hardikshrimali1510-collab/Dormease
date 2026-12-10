@@ -12,8 +12,61 @@ class MyRoomScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final service = DormService();
     final student = service.currentUser;
-    final roomNo = student?.roomNumber ?? '302';
-    final block = student?.block ?? 'Block B';
+    final rawRoom = student?.roomNumber;
+    final rawBlock = student?.block;
+
+    final bool hasAssignedRoom = rawRoom != null &&
+        rawRoom.isNotEmpty &&
+        rawRoom != 'Unassigned' &&
+        rawRoom != 'Not Assigned' &&
+        rawBlock != null &&
+        rawBlock != 'Unassigned';
+
+    if (!hasAssignedRoom) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32.0),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: Colors.blue.shade50,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.meeting_room_outlined, size: 64, color: AppTheme.primaryBlue),
+              ),
+              const SizedBox(height: 20),
+              const Text(
+                'No Room Booked Yet',
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppTheme.darkNavyText),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'You have not booked or been assigned a hostel room yet. Browse available rooms and submit a booking request for warden approval.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 14, color: AppTheme.slateText, height: 1.4),
+              ),
+              const SizedBox(height: 24),
+              ElevatedButton.icon(
+                icon: const Icon(Icons.search_outlined),
+                label: const Text('Find & Book a Room'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryBlue,
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                onPressed: () => onNavigateToTab(2), // Find a Room Tab
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final roomNo = rawRoom;
+    final block = rawBlock;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20.0),

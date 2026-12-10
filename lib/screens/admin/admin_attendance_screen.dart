@@ -428,7 +428,7 @@ class _AdminAttendanceScreenState extends State<AdminAttendanceScreen> {
                         ],
                         rows: studentList.map((st) {
                           final rec = dateRecordsMap[st.id];
-                          final pct = service.calculateStudentAttendancePercentage(st.id);
+                          final pct = DormService().calculateStudentAttendancePercentage(st.id);
                           final pctText = pct == null ? 'N/A' : '${pct.toStringAsFixed(0)}%';
                           final statusText = rec?.statusText ?? 'Not Marked';
                           final statusBadge = StatusBadge.forStatus(
